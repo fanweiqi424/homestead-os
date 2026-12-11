@@ -6,8 +6,63 @@ import subprocess
 import time
 
 
-def command(args):
-    return subprocess.run(args, capture_output=True, text=True, timeout=30)
+def command(args, timeout=30):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+
+
+def inventory_shape(value):
+    states = {"ok", "absent", "unsupported", "permission_denied", "unknown", "error"}
+    if isinstance(value, dict):
+        if "status" in value and (value["status"] not in states or not {"data", "source"} <= value.keys()):
+            return False
+        if any(k.lower() in {"serial", "serial number", "uuid", "wwn", "mac", "hostname", "mountpoint"} for k in value):
+            return False
+        return all(inventory_shape(v) for v in value.values())
+    if isinstance(value, list):
+        return all(inventory_shape(v) for v in value)
+    return True
+
+
+def hardware_checks(checks):
+    started = time.monotonic()
+    root = command(["homestead-hardware", "--compact"], timeout=90)
+    elapsed = time.monotonic() - started
+    checks["hardware_root_exit"] = root.returncode == 0
+    if root.returncode:
+        return {"root_returncode": root.returncode}
+    inventory = json.loads(root.stdout)
+    checks["hardware_schema"] = inventory.get("schema_version") == "1.0" and inventory_shape(inventory)
+    checks["hardware_cpu_count"] = inventory["cpu"]["data"]["logical_cpus"] == 4
+    checks["hardware_memory_capacity"] = 3 * 2**30 < inventory["memory"]["data"]["usable_bytes"] <= 4 * 2**30
+    checks["hardware_pci"] = inventory["pci"]["status"] == "ok" and bool(inventory["pci"]["data"])
+    checks["hardware_storage"] = any(row.get("name") == "vda" and row.get("size") == 4 * 2**30 for row in inventory["storage"]["data"])
+    # Linux may expose software tunnel devices even with QEMU '-nic none'.
+    checks["hardware_offline_network"] = (
+        not any((row["class"]["data"] or "").startswith("0x02") for row in inventory["pci"]["data"])
+        and all(row["driver"]["status"] == "absent" for row in inventory["network"]["data"]))
+    checks["hardware_virtual_machine"] = inventory["virtualization"]["status"] == "ok"
+    checks["hardware_runtime_tools"] = all(inventory["tools"][name]["status"] == "ok" for name in
+                                           ("lscpu", "lsblk", "findmnt", "lspci", "numactl", "lstopo-no-graphics", "ip"))
+    started = time.monotonic()
+    unprivileged = command(["su", "-s", "/bin/sh", "nobody", "-c", "homestead-hardware --compact"], timeout=90)
+    unprivileged_seconds = time.monotonic() - started
+    checks["hardware_unprivileged_exit"] = unprivileged.returncode == 0
+    if unprivileged.returncode == 0:
+        user = json.loads(unprivileged.stdout)
+        checks["hardware_unprivileged_shape"] = inventory_shape(user) and user.get("schema_version") == "1.0"
+        checks["hardware_unprivileged_cpu"] = user["cpu"]["data"]["logical_cpus"] == 4
+        checks["hardware_unprivileged_memory"] = user["memory"]["data"]["usable_bytes"] == inventory["memory"]["data"]["usable_bytes"]
+        denied = sorted(name for name, value in user["tools"].items() if value["status"] == "permission_denied")
+    else:
+        denied = []
+    return {"schema_version": inventory["schema_version"], "root_seconds": round(elapsed, 3),
+            "unprivileged_seconds": round(unprivileged_seconds, 3),
+            "logical_cpus": inventory["cpu"]["data"]["logical_cpus"],
+            "usable_memory_bytes": inventory["memory"]["data"]["usable_bytes"],
+            "pci_devices": len(inventory["pci"]["data"]),
+            "network_interfaces": [{"name": row["name"], "type": row["type"]["data"]} for row in inventory["network"]["data"]],
+            "vm_type": inventory["virtualization"]["data"],
+            "unprivileged_denied_tools": denied, "tools": inventory["tools"]}
 
 
 def main():
@@ -29,7 +84,8 @@ def main():
     checks["numerical_solve"] = bool(np.allclose(solve([[3., 1.], [1., 2.]], [9., 8.]), [2., 3.], rtol=1e-12, atol=1e-12))
     checks["cgroup_v2"] = Path("/sys/fs/cgroup/cgroup.controllers").is_file()
     checks["unprivileged_bpf_disabled"] = Path("/proc/sys/kernel/unprivileged_bpf_disabled").read_text().strip() in {"1", "2"}
-    return {"schema_version": 1, "passed": all(checks.values()), "checks": checks}
+    hardware = hardware_checks(checks)
+    return {"schema_version": 1, "passed": all(checks.values()), "checks": checks, "hardware": hardware}
 
 
 if __name__ == "__main__":

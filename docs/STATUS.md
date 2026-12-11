@@ -85,5 +85,80 @@ testing. Do not interpret VM evidence as production validation.
 - `sysctl -n hw.logicalcpu hw.memsize`: 16 threads, 34359738368 bytes (32 GiB).
   `git rev-parse v0.1.0-baseline^{}` resolves to the unchanged baseline commit.
 
-The initial recipe predates the hardware collector. That collector remains a
-separate milestone requiring its own build and guest validation.
+Milestone 1 is commit `60007d3`. The initial recipe predates the hardware collector,
+which is validated and committed separately.
+
+## Selected pinned versions
+
+Read from the verified Buildroot source package declarations; these are recipe
+versions, not a claim that every optional utility has passed a runtime test.
+Cross-GCC was also executed with `--version`.
+
+| Component | Version |
+| --- | --- |
+| Buildroot / Linux | 2025.02.20 / 6.12.27-homestead |
+| Cross-GCC / binutils | 13.4.0 / 2.43.1 |
+| glibc | 2.41-167-gf247c0a2fb5b3e48a771d2d23efc9a45c64e957d |
+| systemd / PostgreSQL | 256.17 / 17.11 |
+| Python | 3.12.16 |
+| NumPy / SciPy / SymPy | 1.25.0 / 1.11.4 / 1.13.3 |
+| hwloc / util-linux | 2.11.2 / 2.40.4 |
+| pciutils / usbutils / dmidecode | 3.13.0 / 018 / 3.6 |
+| lshw | d76afbaaf40e953243da921844cddff8185324f3 |
+| lm-sensors / smartmontools / nvme-cli | 3.6.0 / 7.4 / 1.12 |
+| numactl / iproute2 | 2.0.19 / 6.14.0 |
+
+## Milestone 2 validation and handoff
+
+Implemented `homestead-hardware`, the schema v1 envelope, documented field and
+privacy semantics, fixtures, bounded optional utility execution and root/user
+guest checks. It uses Python's standard library, sysfs/procfs and installed tools.
+
+- `python3 scripts/homestead.py test`: 26 passing tests (15 inventory, 11 workflow).
+- `python3 -m compileall -q scripts tests homestead-overlay/usr/lib/homestead`:
+  passed. Subsequent extraction-only changes also passed `py_compile` and all
+  workflow tests. `git diff --check`: passed.
+- Draft 2020-12 JSON Schema validation of the schema and populated fixture: passed
+  using the already available host jsonschema package; no dependency installation.
+- `python3 scripts/homestead.py build --docker-context desktop-linux` and
+  `python3 scripts/homestead.py smoke --docker-context desktop-linux`: passed.
+  Guest-tested revision:
+  `0cebf023834b1de96f5aee23d67e091763a2305b7c0e23091fd13fa381e1b810`.
+  All 29 checks passed; QEMU exit zero, clean shutdown, no failed services.
+  VM lifetime 63.68 s. Private report:
+  `.artifacts/vm-1796978828555762000/report.json`.
+- Guest observations: 4 logical CPUs, 4133638144 usable memory bytes, 6 PCI
+  devices, expected 4 GiB virtio disk, VM classification `qemu`. Only `lo` and
+  software tunnel `sit0` were present; no hardware-backed NIC. An initial
+  overly strict test expecting only `lo` failed and was corrected based on this
+  distinction, then the complete integration test passed.
+- Root discovery completed in 0.259 s and unprivileged discovery in 0.155 s
+  (single observations, not a benchmark claim). `nobody` could collect inventory;
+  dmidecode explicitly returned permission denied. CPU and capacity agreed.
+- Actual read-only queries succeeded for dmidecode, findmnt, ip, lsblk, lscpu,
+  lspci, lstopo-no-graphics, numactl and systemd-detect-virt. Version probes
+  succeeded for lshw, nvme, smartctl and udevadm. lsusb and sensors each exited 1
+  and remained `unknown`; no physical USB/sensor support is claimed.
+- Docker's current context changed externally to `colima-seclusion`, which had
+  no containers. A build attempt therefore failed before any mutation. Explicit
+  `desktop-linux` selection recovered the original running builder. Added a
+  context option and regression test; no host context setting was changed.
+- Isolated bootstrap initially rejected Buildroot's absolute target-skeleton
+  symlinks; a stricter extractor also exposed repeated upstream directory headers.
+  The corrected extractor validates all paths, rejects writes through links,
+  creates files before links and accepts repeated directory headers only.
+  `python3 scripts/homestead.py bootstrap --docker-context desktop-linux --workspace /workspace/homestead-dev/bootstrap-validation-final-001`
+  passed: fresh extraction and verification of 14,985 regular files. Only the
+  cached signed/pinned archive was used. Existing source/output were untouched.
+  This extraction-only fix followed the VM test; guest source and image content
+  were unchanged, so no duplicate build/boot was required.
+- Credential-pattern review found no private-key/password-hash/token patterns
+  in the implementation, tests or documentation. This is a scoped review, not a
+  general secret-scanner guarantee. No logs or image files are committed.
+
+All initiated processes have completed; none is pending or stalled. Recovery
+checkpoints and the baseline tag remain unchanged. No remote publish/merge,
+host settings changes, model access or host software installation occurred.
+Scratch bootstrap directories and private VM artifacts remain under
+`/workspace/homestead-dev/` and `.artifacts/`; do not treat them as recovery
+checkpoints. See DEVELOPMENT_STATUS.md for the next bounded objective.

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,6 +91,50 @@ class WorkflowTests(unittest.TestCase):
             actual = host.sparse_export(io.BytesIO(data), path)
             self.assertEqual(actual, hashlib.sha256(data).hexdigest())
             self.assertEqual(path.read_bytes(), data)
+
+    def test_context_selection_does_not_change_host_default(self):
+        self.assertEqual(host.docker_command(SimpleNamespace(docker_context="desktop-linux")),
+                         ["docker", "--context", "desktop-linux"])
+        self.assertEqual(host.docker_command(SimpleNamespace(docker_context=None)), ["docker"])
+
+    def source_archive(self, root, entries):
+        archive = root / "source.tar"
+        with tarfile.open(archive, "w") as tar:
+            for name, link in entries:
+                info = tarfile.TarInfo(name)
+                if link is not None:
+                    info.type = tarfile.SYMTYPE
+                    info.linkname = link
+                    tar.addfile(info)
+                else:
+                    info.size = 4
+                    info.mode = 0o644
+                    tar.addfile(info, io.BytesIO(b"data"))
+        return archive
+
+    def test_source_bootstrap_preserves_target_links_without_following_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self.source_archive(root, [("source/config", None), ("source/skeleton/link", "/etc/target-only")])
+            with tarfile.open(archive, "a") as tar:
+                for _ in range(2):
+                    info = tarfile.TarInfo("source")
+                    info.type = tarfile.DIRTYPE
+                    tar.addfile(info)
+            builder.extract_source(archive, root, "source")
+            self.assertEqual((root / "source/config").read_bytes(), b"data")
+            self.assertEqual(str((root / "source/skeleton/link").readlink()), "/etc/target-only")
+            with self.assertRaises(ValueError):
+                builder.extract_source(archive, root, "source")
+
+    def test_source_bootstrap_rejects_link_traversal_and_path_traversal(self):
+        for entries in ([("source/../escape", None)], [("source/link", "/outside"), ("source/link/file", None)]):
+            with self.subTest(entries=entries), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                archive = self.source_archive(root, entries)
+                with self.assertRaises(ValueError):
+                    builder.extract_source(archive, root, "source")
+                self.assertFalse((root / "source").exists())
 
 
 if __name__ == "__main__":

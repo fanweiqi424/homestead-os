@@ -4,7 +4,7 @@ Updated: 2026-12-11. Branch: `dev/phase2-build-discovery`.
 
 ## Current objective
 
-Complete the bounded Phase 2 prerequisite: a repeatable, pinned, incremental
+Completed the bounded Phase 2 prerequisite: a repeatable, pinned, incremental
 build/sync/VM test workflow and the first read-only hardware inventory engine.
 The authoritative backlog is `AGENTS.md`. Detailed evidence is in
 [`docs/STATUS.md`](docs/STATUS.md).
@@ -15,10 +15,11 @@ The authoritative backlog is `AGENTS.md`. Detailed evidence is in
 - [x] Create a development branch; preserve the untracked user-owned `AGENTS.md`.
 - [x] Verify cached Buildroot archive checksum/signature and extracted source files.
 - [x] Implement and unit-test safe bootstrap, sync, incremental build and test entry points.
-- [x] Validate workflow against the existing builder (milestone 1).
-- [ ] Implement versioned hardware discovery with privacy and failure-state tests.
-- [ ] Compile, rebuild incrementally and run automated QEMU integration tests.
-- [ ] Commit milestone 2 and record the next bounded objective.
+- [x] Validate workflow against the existing builder; committed as `60007d3`.
+- [x] Implement versioned hardware discovery with privacy and failure-state tests.
+- [x] Compile, rebuild incrementally and run automated QEMU integration tests.
+- [x] Validate isolated fresh-source bootstrap, including safe target symlinks.
+- [x] Record milestone 2 validation and the next bounded objective in this commit.
 
 ## Verified environment
 
@@ -27,8 +28,9 @@ intended repository; remote upload and visibility have not been checked.
 Docker `homestead-builder` is running as Ubuntu 24.04.5 with user `builder`
 (UID 1001), volume `qilin-build`, 12 CPUs, 19998 MiB RAM, 4095 MiB swap and
 684 GiB available. No active build was observed. Mac is x86_64, 16 logical CPUs,
-32 GiB RAM, on AC power;
-QEMU 11.1.1 and Python 3.13.1 are available. No host installations performed.
+32 GiB RAM, on AC power. QEMU 11.1.1 and Python 3.13.1 are available.
+No host installations performed. All initiated build/VM/test processes completed;
+there is no pending or stalled process to poll.
 
 ## Tests and outstanding issues
 
@@ -36,19 +38,50 @@ QEMU 11.1.1 and Python 3.13.1 are available. No host installations performed.
   all 14,985 archive files match the extracted source tree.
 - Buildroot uses an in-tree `.config`, not `output/.config`.
 - Live configuration contains private local authentication; values were not printed.
-- Target inventory utility paths exist; runtime behavior awaits guest tests.
-- Eight workflow unit tests and Python byte-compilation passed.
+- Fifteen hardware fixture/safety tests and eleven workflow tests passed (26 total);
+  Python byte-compilation passed. JSON Schema Draft
+  2020-12 validation passed against a populated fixture.
 - Offline incremental Buildroot build passed with eight jobs; local authentication
   preservation verified. No downloads or toolchain clean were required.
-- Complete QEMU HVF smoke passed: 16 checks, zero failed services, PostgreSQL,
-  scientific imports/solve, cgroup v2/BPF setting and clean shutdown; 63.33 s
-  total VM lifetime (not a boot-time benchmark).
+- Final QEMU HVF integration passed: 29 checks, zero failed services, PostgreSQL,
+  scientific imports/solve, cgroup v2/BPF setting, root and unprivileged discovery,
+  CPU/memory/storage/PCI checks and clean shutdown; 63.68 s total VM lifetime
+  (not a boot-time benchmark). Discovery took 0.259 s as root and 0.155 s as
+  `nobody` in this one run; unprivileged dmidecode reported permission denied.
 - Initial VM result parsing failed on terminal formatting; fixed with regression
   coverage and a passing full workflow rerun.
+- Preliminary hardware VM test passed CPU/memory/storage/PCI/tool and root/user
+  checks; an overly strict interface-list assertion failed. The offline check now
+  permits software tunnel devices while requiring no hardware-backed NIC.
+- Docker's global context changed externally to an empty Colima context; the
+  original Docker Desktop builder is intact. `--docker-context desktop-linux`
+  selects it explicitly without changing host settings.
+- Final build/VM validation passed for revision
+  `0cebf023834b1de96f5aee23d67e091763a2305b7c0e23091fd13fa381e1b810`.
+- `lsusb` and `sensors` ran but returned status unknown in the VM; physical
+  USB/sensor support remains unvalidated. SMART/NVMe/lshw/udev checks were versions only.
+- Fresh-source bootstrap passed in an isolated builder scratch directory. Fixed
+  rejection of legitimate target-root symlinks and duplicate archive directories;
+  extraction never writes through archived symlinks. This extraction-only fix
+  was tested after the passing VM run; target code and images did not change.
 - Bit-identical clean rebuilds, physical hardware and production security remain unvalidated.
 - Both files in each recovery checkpoint passed SHA256 revalidation; untouched.
 
-## Next action
+## Resume and next objective
 
-Complete the hardware inventory increment, build it into the target and validate
-root/unprivileged execution, utility behavior and privacy in a disposable QEMU VM.
+Use `git status --short --branch` and `git log -2 --oneline`; the original
+user-owned `AGENTS.md` remains untracked and unchanged. Do not publish or merge.
+The latest passing VM report is
+`.artifacts/vm-1796978828555762000/report.json` (private, ignored).
+The generated image corresponds to the revision above; later changes affect
+only bootstrap extraction, host tests and documentation.
+
+Next bounded implementation objective: the component-manager catalogue and
+shared capability-registry contracts, consuming inventory schema v1. Start with
+pinned/signed manifest verification and dependency-resolution fixture tests;
+keep installation/activation/rollback as subsequent validated increments.
+
+Run `python3 scripts/homestead.py test` for local checks. On the next target
+change, run `python3 scripts/homestead.py build --docker-context desktop-linux`,
+then `python3 scripts/homestead.py smoke --docker-context desktop-linux` once.
+Existing successful builds do not need repeated polling or rebuilding.

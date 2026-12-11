@@ -41,8 +41,12 @@ def inputs(root=ROOT):
     return hashlib.sha256(payload).hexdigest(), payload
 
 
+def docker_command(args):
+    return ["docker", "--context", args.docker_context] if args.docker_context else ["docker"]
+
+
 def remote(args, action, revision=None, payload=None):
-    command = ["docker", "exec", "-i", "-u", "builder", args.container,
+    command = docker_command(args) + ["exec", "-i", "-u", "builder", args.container,
                "python3", "-c", (ROOT / "scripts/builder.py").read_text(),
                action, "--workspace", args.workspace, "--recipe", (ROOT / "build/recipe.json").read_text()]
     if revision:
@@ -102,6 +106,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "smoke", "test"])
     p.add_argument("--container", default="homestead-builder")
+    p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
     p.add_argument("--accel", choices=["hvf", "kvm", "tcg"], default="hvf" if platform.system() == "Darwin" else "kvm")
     p.add_argument("--timeout", type=int, default=240)
@@ -133,7 +138,7 @@ def main():
     directory = ROOT / ".artifacts" / ("vm-" + str(time.time_ns()))
     directory.mkdir(parents=True)
     for name, checksum in prepared["images"].items():
-        with subprocess.Popen(["docker", "exec", "-u", "builder", args.container,
+        with subprocess.Popen(docker_command(args) + ["exec", "-u", "builder", args.container,
                                "gzip", "-1", "-c", prepared["directory"] + "/" + name], stdout=subprocess.PIPE) as transfer:
             with gzip.GzipFile(fileobj=transfer.stdout) as reader:
                 actual = sparse_export(reader, directory / name)

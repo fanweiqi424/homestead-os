@@ -97,6 +97,47 @@ def verify_source(source, archive, recipe):
     return count
 
 
+def extract_source(archive, workspace, source_name):
+    """Extract pinned source without ever following an archived symlink.
+
+    Buildroot includes absolute links meant for the target root filesystem.
+    These must be preserved as links, but must never be extraction destinations.
+    """
+    destination = workspace / source_name
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Refusing to replace an existing source tree")
+    with tarfile.open(archive) as tar:
+        members = tar.getmembers()
+        paths = {}
+        for member in members:
+            path = PurePosixPath(member.name)
+            # Release archives can repeat directory headers (e.g. generated docs).
+            if path in paths and member.isdir() and paths[path].isdir():
+                continue
+            if (not path.parts or path.parts[0] != source_name or path.is_absolute()
+                    or ".." in path.parts or path in paths
+                    or not (member.isfile() or member.isdir() or member.issym())):
+                raise ValueError("Unsafe source archive member")
+            paths[path] = member
+        links = {path for path, member in paths.items() if member.issym()}
+        if any(any(parent in links for parent in path.parents) for path in paths):
+            raise ValueError("Archive would write through a symlink")
+        with tempfile.TemporaryDirectory(prefix="source-staging-", dir=workspace) as tmp:
+            staging = Path(tmp)
+            for path, member in paths.items():
+                target = staging / str(path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if member.isdir():
+                    target.mkdir(exist_ok=True)
+                elif member.isfile():
+                    with target.open("xb") as output:
+                        shutil.copyfileobj(tar.extractfile(member), output)
+                    target.chmod(member.mode & 0o755)
+            for path in links:
+                (staging / str(path)).symlink_to(paths[path].linkname)
+            os.rename(staging / source_name, destination)
+
+
 def run_logged(args, cwd, log, env=None):
     with open(log, "ab") as f:
         result = subprocess.run(args, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env)
@@ -149,8 +190,7 @@ def main():
                 raise ValueError("Buildroot archive checksum mismatch")
             if not source.exists():
                 # Pinned upstream archive only; never download or replace an existing tree.
-                with tarfile.open(archive) as t:
-                    t.extractall(workspace, filter="data")
+                extract_source(archive, workspace, source.name)
             count = verify_source(source, archive, recipe)
             print(json.dumps({"source_verified_files": count, "archive_sha256": recipe["archive_sha256"]}))
             return
@@ -240,7 +280,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, RuntimeError, tarfile.TarError, subprocess.SubprocessError) as error:
         # Never include configuration values or command output in diagnostics.
         print(f"Homestead builder: {error}", file=sys.stderr)
         sys.exit(1)

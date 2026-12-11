@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://homestead.invalid/schemas/hardware-inventory-v1.json",
+  "title": "Homestead hardware inventory 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "collector",
+    "privacy",
+    "tools",
+    "cpu",
+    "numa",
+    "memory",
+    "pci",
+    "accelerators",
+    "storage",
+    "filesystems",
+    "network",
+    "board",
+    "thermal",
+    "modules",
+    "firmware",
+    "virtualization",
+    "security"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "collector": {
+      "const": "homestead-hardware"
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "persistent_identifiers",
+        "raw_tool_output"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "persistent_identifiers": {
+          "const": "excluded"
+        },
+        "raw_tool_output": {
+          "const": "excluded"
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/observation"
+      }
+    },
+    "cpu": {
+      "$ref": "#/$defs/observation"
+    },
+    "numa": {
+      "$ref": "#/$defs/observation"
+    },
+    "memory": {
+      "$ref": "#/$defs/observation"
+    },
+    "pci": {
+      "$ref": "#/$defs/observation"
+    },
+    "accelerators": {
+      "$ref": "#/$defs/observation"
+    },
+    "storage": {
+      "$ref": "#/$defs/observation"
+    },
+    "filesystems": {
+      "$ref": "#/$defs/observation"
+    },
+    "network": {
+      "$ref": "#/$defs/observation"
+    },
+    "board": {
+      "$ref": "#/$defs/observation"
+    },
+    "thermal": {
+      "$ref": "#/$defs/observation"
+    },
+    "modules": {
+      "$ref": "#/$defs/observation"
+    },
+    "firmware": {
+      "$ref": "#/$defs/observation"
+    },
+    "virtualization": {
+      "$ref": "#/$defs/observation"
+    },
+    "security": {
+      "$ref": "#/$defs/observation"
+    }
+  },
+  "$defs": {
+    "observation": {
+      "type": "object",
+      "required": [
+        "status",
+        "data",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "absent",
+            "unsupported",
+            "permission_denied",
+            "unknown",
+            "error"
+          ]
+        },
+        "data": {},
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

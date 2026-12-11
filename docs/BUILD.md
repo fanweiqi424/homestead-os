@@ -25,8 +25,14 @@ or replaces a source tree. See `build/recipe.json` and `docs/STATUS.md` for
 provenance. The [Buildroot manual](https://buildroot.org/downloads/manual/manual.html)
 documents host prerequisites and package license collection. A fresh container
 and cold toolchain build have not yet been validated by this project.
+Fresh-source extraction from the cached archive has been validated separately.
+The extractor preserves target-root symlinks, creates them after all regular
+files and rejects archive entries that would write through a link.
 
-Use `--container NAME --workspace /absolute/path` to select another prepared
+Use `--docker-context desktop-linux` to select the existing Docker Desktop builder
+explicitly on this workstation, regardless of the host's active context. The
+workflow never changes the host's default context. Omit it to use Docker's current
+context elsewhere. Use `--container NAME --workspace /absolute/path` to select another prepared
 builder. Workspace paths must not contain spaces or shell metacharacters.
 `--accel hvf` is the macOS default, `kvm` is the Linux default, and `tcg` is an
 explicit portable fallback. `smoke --timeout 600 --accel tcg` allows slower hosts.

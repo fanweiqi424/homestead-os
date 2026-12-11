@@ -48,3 +48,8 @@ python3 scripts/homestead.py smoke
 
 Build/smoke require authorized Docker/QEMU access. Images and logs stay local.
 Independent clean-build bit reproducibility remains to be measured.
+On this workstation, append `--docker-context desktop-linux` to select the
+existing Docker Desktop builder explicitly.
+
+The first Homestead Core command is `homestead-hardware`, a read-only,
+versioned JSON inventory. See the [interface and privacy contract](docs/HARDWARE.md).
