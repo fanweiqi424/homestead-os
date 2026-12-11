@@ -25,6 +25,7 @@ shadow
 gshadow
 secrets/
 credentials/
+.artifacts/
 
 # macOS
 .DS_Store

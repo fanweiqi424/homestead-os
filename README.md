@@ -30,3 +30,21 @@ Physical hardware and production security validation remain pending.
 
 Configure authentication locally before deployment.
 Never commit passwords, tokens, private keys or disk images.
+
+## Development
+
+Read `AGENTS.md` for the authoritative plan and
+[DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for resumable progress.
+The [build workflow](docs/BUILD.md) reuses the existing builder and preserves
+local authentication and recovery checkpoints.
+
+```sh
+python3 scripts/homestead.py test
+python3 scripts/homestead.py doctor
+python3 scripts/homestead.py bootstrap
+python3 scripts/homestead.py build
+python3 scripts/homestead.py smoke
+```
+
+Build/smoke require authorized Docker/QEMU access. Images and logs stay local.
+Independent clean-build bit reproducibility remains to be measured.

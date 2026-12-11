@@ -1,0 +1,76 @@
+# Repeating the development build
+
+Requirements: Python 3.11 or newer on the host, Docker access to the existing
+`homestead-builder` container and QEMU/qemu-img for VM tests. Container operations
+run as `builder`, never root. The existing container/volume are reused. No host
+packages, Docker settings, checkpoints or original `/workspace/homestead_*`
+inputs are changed. Obtain Docker permission in the execution environment first.
+
+From the repository root:
+
+```sh
+python3 scripts/homestead.py test
+python3 scripts/homestead.py doctor
+python3 scripts/homestead.py bootstrap
+python3 scripts/homestead.py sync
+python3 scripts/homestead.py build
+python3 scripts/homestead.py smoke
+```
+
+`bootstrap` verifies the cached, pinned Buildroot archive and every original
+source file. In a new builder, place that archive at
+`/workspace/buildroot-2025.02.20.tar.xz`; bootstrap extracts it only if the source
+directory does not already exist. It never downloads, installs packages, erases
+or replaces a source tree. See `build/recipe.json` and `docs/STATUS.md` for
+provenance. The [Buildroot manual](https://buildroot.org/downloads/manual/manual.html)
+documents host prerequisites and package license collection. A fresh container
+and cold toolchain build have not yet been validated by this project.
+
+Use `--container NAME --workspace /absolute/path` to select another prepared
+builder. Workspace paths must not contain spaces or shell metacharacters.
+`--accel hvf` is the macOS default, `kvm` is the Linux default, and `tcg` is an
+explicit portable fallback. `smoke --timeout 600 --accel tcg` allows slower hosts.
+Use `smoke --revision SHA256` to test the last built staged revision after local
+inputs have changed. The digest must match the recorded successful build.
+
+Sync sends only the defconfig, kernel fragment, overlay, recipe and required
+builder/test scripts. A deterministic tar SHA256 identifies the input revision.
+Inputs are staged under `/workspace/homestead-dev/revisions/`; original live
+inputs are untouched. Build scripts reject credential file names, links and
+archive traversal. Only versioned sanitized build inputs belong in these trees.
+
+The effective Buildroot `.config` is updated for the staged paths. Existing root
+login/password settings are retained privately; a fresh build keeps root login
+disabled. The original effective configuration is saved once in the private
+development directory. Authentication is never printed or exported as metadata.
+To provision physical deployment authentication, the owner must use Buildroot's
+local configuration interface; never put credentials in the repository. The VM
+test requires no authentication and does not change any password.
+
+Builds use eight jobs, a pinned SOURCE_DATE_EPOCH, a shared nonblocking lock,
+and a 16 GiB builder free-space reserve. Legacy make/ninja processes are detected
+before starting. All contributors must use this entry point to avoid races with
+manual builds. Download commands are disabled: missing cached dependencies fail
+and require a separately authorized acquisition step. Incremental output and
+compiler cache are reused; no clean or full rebuild is performed automatically.
+
+Build logs and configuration backups stay private in the builder. Image SHA256s
+and the input revision are recorded in `last-build.json`. Only successful builds
+can produce test images, and their hashes are checked before copying.
+Test injection modifies a new sparse copy, never the original generated image.
+The host transfers images compressed and preserves sparse zero regions. It stores
+a private export in ignored `.artifacts/vm-*/`; QEMU writes to a
+disposable snapshot. The test timer/service exist only in that test image, are
+gated by `homestead.test=1`, use no network adapter and shut down through systemd.
+Timeouts fail the test and stop only the disposable VM. Successful tests require
+one passing JSON result, QEMU exit zero and a kernel power-down marker.
+
+Raw serial output is kept in memory and not published, since boot output may
+contain identifiers. Only the sanitized report is saved. Keep artifacts local;
+they inherit local authentication from the existing build. No deletion policy is
+automatic. Reserve space and archive/delete only development artifacts with
+owner approval. Do not modify the recovery checkpoints.
+
+This is a repeatable recipe and verified incremental workflow, not yet a claim
+that independent clean builds produce byte-identical images. That requires
+two isolated clean builds and comparison, including filesystem metadata.

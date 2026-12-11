@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "buildroot_version": "2025.02.20",
+  "archive_sha256": "fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1269ff4c9674b6b",
+  "archive_url": "https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz",
+  "release_key_fingerprint": "18C7DF2819C1733D822D599EA500D6EE9CB0E540",
+  "source_date_epoch": 1794939800,
+  "jobs": 8,
+  "minimum_free_gib": 16
+}

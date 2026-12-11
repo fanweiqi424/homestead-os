@@ -1,0 +1,96 @@
+import importlib.util
+import hashlib
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+builder = load("builder")
+host = load("homestead")
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_portable_config_preserves_authentication(self):
+        sanitized = (ROOT / "homestead_defconfig").read_text()
+        local = 'BR2_TARGET_ENABLE_ROOT_LOGIN=y\nBR2_TARGET_GENERIC_ROOT_PASSWD="local-only-test-placeholder"\n'
+        rendered = builder.render_config(sanitized, Path("/build/staged"), Path("/build"), local)
+        values = builder.config_values(rendered)
+        self.assertEqual(values["BR2_TARGET_GENERIC_ROOT_PASSWD"], '"local-only-test-placeholder"')
+        self.assertEqual(values["BR2_TARGET_ENABLE_ROOT_LOGIN"], "y")
+        self.assertEqual(values["BR2_DL_DIR"], '"/build/downloads"')
+        self.assertEqual(values["BR2_ROOTFS_OVERLAY"], '"/build/staged/homestead-overlay"')
+        self.assertNotIn("/workspace/", rendered)
+        self.assertNotIn("local-only-test-placeholder", sanitized)
+
+    def test_fresh_config_has_no_root_login(self):
+        result = builder.render_config((ROOT / "homestead_defconfig").read_text(), Path("/a"), Path("/b"))
+        self.assertEqual(builder.config_values(result)["BR2_TARGET_ENABLE_ROOT_LOGIN"], "n")
+
+    def test_rejects_authentication_in_versioned_recipe(self):
+        with self.assertRaises(ValueError):
+            builder.render_config('BR2_TARGET_ENABLE_ROOT_LOGIN=y\n', Path("/a"), Path("/b"))
+        with self.assertRaises(ValueError):
+            builder.render_config('# BR2_TARGET_ENABLE_ROOT_LOGIN is not set\nBR2_TARGET_GENERIC_ROOT_PASSWD="test"', Path("/a"), Path("/b"))
+
+    def test_inputs_are_repeatable_and_unpack(self):
+        revision, data = host.inputs()
+        self.assertEqual((revision, data), host.inputs())
+        with tempfile.TemporaryDirectory() as tmp:
+            builder.unpack_inputs(data, Path(tmp))
+            self.assertEqual((Path(tmp) / "homestead_defconfig").read_bytes(), (ROOT / "homestead_defconfig").read_bytes())
+            self.assertFalse((Path(tmp) / "AGENTS.md").exists())
+            self.assertFalse((Path(tmp) / ".git").exists())
+
+    def test_rejects_unsafe_archive_members_before_writes(self):
+        for name, kind in (("../escape", tarfile.REGTYPE), ("/escape", tarfile.REGTYPE),
+                           ("homestead-overlay/etc/shadow", tarfile.REGTYPE),
+                           ("homestead-overlay/link", tarfile.SYMTYPE),
+                           ("unrelated", tarfile.REGTYPE)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                data = io.BytesIO()
+                with tarfile.open(fileobj=data, mode="w") as tar:
+                    item = tarfile.TarInfo(name)
+                    item.type = kind
+                    tar.addfile(item, io.BytesIO())
+                with self.assertRaises(ValueError):
+                    builder.unpack_inputs(data.getvalue(), Path(tmp))
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_smoke_requires_success_and_clean_shutdown(self):
+        good = 'HOMESTEAD_SMOKE {"passed": true}\nreboot: Power down\n'
+        self.assertTrue(host.parse_smoke(good, 0)["passed"])
+        self.assertTrue(host.parse_smoke("\x1b[0m[  OK  ] " + good, 0)["passed"])
+        for output, code in ((good, 1), (good.replace("Power down", "reboot"), 0),
+                             (good.replace("true", "false"), 0), (good + good, 0), ("", 0)):
+            with self.assertRaises(RuntimeError):
+                host.parse_smoke(output, code)
+
+    def test_vm_has_no_network_and_uses_disposable_overlay(self):
+        args = host.qemu_command(Path("/test"), "tcg")
+        self.assertEqual(args[args.index("-nic") + 1], "none")
+        self.assertIn("snapshot=on", args[args.index("-drive") + 1])
+        self.assertEqual(args[args.index("-cpu") + 1], "max")
+
+    def test_sparse_export_preserves_data_length_and_checksum(self):
+        data = b"kernel" + bytes(2 * 1024 * 1024) + b"filesystem" + bytes(1024 * 1024)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "image"
+            actual = host.sparse_export(io.BytesIO(data), path)
+            self.assertEqual(actual, hashlib.sha256(data).hexdigest())
+            self.assertEqual(path.read_bytes(), data)
+
+
+if __name__ == "__main__":
+    unittest.main()
