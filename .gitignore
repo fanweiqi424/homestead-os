@@ -1,0 +1,35 @@
+# Build artifacts
+output/
+downloads/
+ccache/
+*.raw
+*.img
+*.ext2
+*.ext4
+*.qcow2
+bzImage
+*.tar.gz
+*.log
+
+# Private configurations
+.config
+.config.old
+*.bak
+*.before-*
+.env
+.env.*
+*.key
+*.pem
+*.token
+shadow
+gshadow
+secrets/
+credentials/
+
+# macOS
+.DS_Store
+
+# Python and Rust
+__pycache__/
+.venv/
+target/
