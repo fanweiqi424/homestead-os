@@ -1,7 +1,9 @@
 //! Offline Homestead component manager. All commands return a single JSON object.
+mod auth;
 mod catalogue;
 mod crypto;
 mod hardware;
+mod store;
 
 use catalogue::{Catalogue, Hardware, Names};
 use serde_json::{json, Value};
@@ -78,7 +80,22 @@ impl Context {
         cat.load(&self.base.join("catalogue"), &self.keys)?;
         let local = self.state.join("catalogue");
         if local.try_exists()? {
-            cat.load(&local, &self.keys)?;
+            store::checked_dir(&local)?;
+            for entry in std::fs::read_dir(&local)? {
+                let source = entry?.path();
+                if source.file_name().and_then(|s| s.to_str()) == Some(".preparing") {
+                    continue;
+                }
+                if !source
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(catalogue::checksum)
+                {
+                    return fail("invalid_source");
+                }
+                store::checked_dir(&source)?;
+                cat.load(&source, &self.keys)?;
+            }
         }
         Ok(cat)
     }
@@ -104,6 +121,26 @@ fn run(mut args: Vec<String>) -> Result<Value> {
     let action = args.remove(0);
     let ctx = Context::new(root)?;
     let hw = Hardware::detect(&ctx.root)?;
+    match action.as_str() {
+        "first-boot" if args.is_empty() => return ctx.change(&action, &args, &hw),
+        "install" | "remove" | "update" if !args.is_empty() => {
+            return ctx.change(&action, &args, &hw)
+        }
+        "import" if args.len() == 1 => return ctx.import(Path::new(&args[0])),
+        "rollback" if args.is_empty() => return ctx.rollback(&hw),
+        "status" | "verify" | "capabilities" if args.is_empty() => {
+            let active = ctx.current(&hw, action != "status")?;
+            if action == "capabilities" {
+                return Ok(
+                    json!({"capabilities":active.plan.capabilities,"generation":active.receipt.generation}),
+                );
+            }
+            return Ok(
+                json!({"receipt":active.receipt,"plan":active.plan,"verified_payloads":action=="verify","packages":active.catalogue.packages.len()}),
+            );
+        }
+        _ => {}
+    }
     let cat = ctx.catalogue()?;
     match action.as_str() {
         "catalogue" if args.is_empty() => {
@@ -139,6 +176,10 @@ fn run(mut args: Vec<String>) -> Result<Value> {
 
 type BTreeRegistry = std::collections::BTreeMap<String, Names>;
 fn main() {
+    // Shared active files are read-only. Private audit/lock files use 0600.
+    unsafe {
+        libc::umask(0o022);
+    }
     match run(env::args().skip(1).collect()) {
         Ok(data) => println!("{}", json!({"schema":1,"ok":true,"data":data})),
         Err(e) => {

@@ -2,6 +2,16 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Generation and rollback tests, 2026-12-12
+
+`python3 scripts/homestead.py native-test --docker-context desktop-linux`
+passed 49 unittest cases, four Core Rust tests, Rust diagnostics, C++
+sanitizers and schema checks. Added nine Linux integration fixtures for
+atomic cache import, staged operations, rollback independent of a damaged
+catalogue, shared dependency ownership, lock contention, unsafe links and
+interrupted staging. Authorization tests reject Pilot, a non-owner real UID
+and a non-owner effective UID. No USB authentication exists.
+
 ## Signed catalogue, 2026-12-12
 
 The native migration was pushed to the requested branch as `8f61ec9`.

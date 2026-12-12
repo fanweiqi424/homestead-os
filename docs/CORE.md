@@ -50,3 +50,39 @@ distributing images. No Homestead distribution license has been selected.
 The Linux fixture binary requires the explicit Cargo `fixture` feature. It runs
 only as a non-root user with a separate temporary root, synthetic inventory
 and temporary test key. Release builds use fixed paths and real Linux data.
+
+## Component transactions
+
+The installed CLI uses fixed system locations. Mutations require both real
+and effective UID 0. No setuid launcher or arbitrary command hook is included.
+The future Covenant boundary is the Core authorization interface in
+`auth.rs`. Pilot requests always fail closed. A future independent verifier
+must bind approved keys, policies, model identity and operations to a revocable
+grant. Core must revoke grants and terminate the corresponding process groups
+on removal. Device presence cannot authenticate this grant. There is no
+device watcher or active Pilot grant in this release.
+
+- `import ABSOLUTE_BUNDLE_DIRECTORY` verifies offline signed manifests,
+  copies verified objects once per digest into a temporary local catalogue,
+  and publishes the complete catalogue by rename. An ID cannot be rebound
+  to different bytes. The original removable source can then go away.
+- `install NAME[@VERSION] ...` adds explicit roots. `update NAME[@VERSION] ...`
+  advances installed roots. Request related changes in one invocation.
+- `remove NAME ...` removes roots and dependencies no longer needed by any
+  root. A request to remove a required package fails as a unit.
+- `status` revalidates signed metadata. `verify` also walks files, verifying
+  paths, sizes, modes and hashes. `capabilities` exposes verified active
+  bindings, distinct from the available catalogue's providers.
+- `rollback` verifies the previous generation against its own signed metadata
+  and the current hardware. It works without the original catalogue.
+
+One nonblocking flock serializes writers. Each private staging directory
+contains a receipt, exact signed manifests and a new payload tree. Files
+are hashed during copy and after installation, then synced along with the
+directories. The manager renames a relative symlink over
+`/var/lib/homestead/current` after the complete generation is durable. The
+previous pointer, old generations and a root-only audit journal remain
+separate. A failed pre-publication operation cannot change the active tree.
+After a crash, use the current pointer and `verify` to determine the active
+generation. A prepared audit entry alone does not indicate activation. This
+journal is local and is not a defense against a malicious root account.

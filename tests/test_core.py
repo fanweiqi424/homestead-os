@@ -149,3 +149,125 @@ class CatalogueTests(CoreFixture):
         self.assertEqual(self.call("plan", "virtio")["order"], ["virtio@1.0.0"])
         self.add("invalid", kind="driver", pci_ids=["1af4:1001"])
         self.call("catalogue", error="invalid_driver_binding")
+
+
+class TransactionTests(CoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.initial = self.call("first-boot")["generation"]
+        self.current = self.state / "current"
+        self.tree = self.current / "tree"
+
+    def test_install_update_remove_and_rollback(self):
+        self.add("lib", payload={"lib/a": b"common"})
+        for version in ("1.0.0", "2.0.0"):
+            self.add("calc", version, dependencies=["lib@1.0.0"], payload={"bin/calc": version.encode()})
+        self.assertFalse(self.call("first-boot")["changed"])
+        first = self.call("install", "calc@1.0.0")
+        self.assertEqual(first["previous"], self.initial)
+        self.assertEqual((self.tree / "bin/calc").stat().st_mode & 0o777, 0o555)
+        self.assertEqual((self.tree / "lib/a").read_bytes(), b"common")
+        self.assertEqual(self.call("capabilities")["capabilities"]["cap.calc"], "calc@1.0.0")
+        self.assertFalse(self.call("install", "calc@1.0.0")["changed"])
+        self.call("install", "calc", error="use_update")
+        self.call("update", "calc")
+        self.assertEqual((self.tree / "bin/calc").read_bytes(), b"2.0.0")
+        self.call("update", "calc@1.0.0", error="use_rollback")
+        self.assertEqual(self.call("rollback")["generation"], first["generation"])
+        self.assertEqual((self.tree / "bin/calc").read_bytes(), b"1.0.0")
+        self.call("remove", "calc")
+        self.assertEqual(self.call("verify")["plan"]["order"], [])
+        self.assertFalse((self.tree / "lib/a").exists())
+        self.call("rollback")
+        self.assertEqual(self.call("status")["receipt"]["generation"], first["generation"])
+        events = [json.loads(r)["event"] for r in (self.state / "audit.jsonl").read_text().splitlines()]
+        self.assertEqual(events[1::2], ["first-boot", "install", "update", "rollback", "remove", "rollback"])
+
+    def test_shared_dependency_is_removed_only_with_last_user(self):
+        self.add("lib")
+        for name in ["a", "b"]:
+            self.add(name, dependencies=["lib@1.0.0"])
+        self.call("install", "a", "b", "lib")
+        self.call("remove", "lib", error="still_required")
+        self.call("remove", "b")
+        self.assertEqual(self.call("status")["plan"]["order"], ["lib@1.0.0", "a@1.0.0"])
+        self.call("remove", "a", "lib")
+        self.assertEqual(self.call("status")["plan"]["order"], [])
+
+    def test_tampered_source_cannot_replace_active_generation(self):
+        self.add("bad", payload={"bin/bad": b"alpha"})
+        obj = next((self.cat / "objects").iterdir())
+        obj.chmod(0o644)
+        obj.write_bytes(b"omega")
+        self.call("install", "bad", error="payload_hash")
+        self.assertEqual(self.current.readlink().name, self.initial)
+        self.assertFalse((self.state / "generations/.preparing").exists())
+
+    def test_installed_tampering_rejected_and_recovery_independent_of_source(self):
+        p = self.add("bad", payload={"lib/a": b"data"})
+        self.call("install", "bad")
+        file = self.tree / "lib/a"
+        file.chmod(0o644)
+        file.write_bytes(b"edit")
+        file.chmod(0o444)
+        self.call("verify", error="payload_hash")
+        self.call("capabilities", error="payload_hash")
+        p.write_bytes(b"source damaged")
+        self.call("rollback")
+        self.assertEqual(self.call("verify")["receipt"]["generation"], self.initial)
+
+    def test_failed_rollback_preserves_current(self):
+        self.add("app", payload={"share/x": b"first"})
+        self.call("install", "app")
+        self.call("remove", "app")
+        (self.state / "previous/tree/share/x").unlink()
+        self.call("rollback", error="missing_payload")
+        self.assertEqual(self.call("verify")["plan"]["roots"], [])
+
+    def test_atomic_import_caches_and_rechecks_signed_content(self):
+        source = self.root / "import"
+        self.add("bundle", payload={"share/one": b"abc", "share/two": b"abc"}, directory=source)
+        imported = self.call("import", str(source))
+        self.assertEqual(imported["objects"], 1)
+        self.assertEqual(self.call("import", str(source)), imported)
+        for entry in (source / "objects").iterdir():
+            entry.unlink()
+        self.call("install", "bundle")
+        self.assertEqual((self.tree / "share/one").read_bytes(), b"abc")
+        self.assertEqual(self.call("verify")["packages"], 1)
+        other = self.root / "other"
+        self.add("bundle", payload={"share/one": b"new"}, directory=other)
+        self.call("import", str(other), error="conflicting_manifest")
+        self.assertEqual((self.tree / "share/one").read_bytes(), b"abc")
+
+    def test_signed_but_broken_import_is_not_published(self):
+        source = self.root / "import"
+        self.add("bundle", payload={"share/one": b"abc"}, directory=source)
+        obj = next((source / "objects").iterdir())
+        obj.chmod(0o644)
+        obj.write_bytes(b"tamper")
+        self.call("import", str(source), error="payload_length")
+        self.assertEqual(self.call("catalogue")["packages"], [])
+
+    def test_locking_and_stale_stage_recovery(self):
+        import fcntl
+        self.add("app")
+        with (self.state / "store.lock").open("r+") as locked:
+            fcntl.flock(locked.fileno(), fcntl.LOCK_EX)
+            self.call("install", "app", error="store_busy")
+        interrupted = self.state / "generations/.preparing"
+        interrupted.mkdir()
+        (interrupted / "partial").write_bytes(b"partial")
+        self.call("install", "app")
+        self.assertFalse(interrupted.exists())
+        self.assertEqual(self.call("verify")["plan"]["order"], ["app@1.0.0"])
+
+    def test_redirected_pointer_and_staging_directory_are_rejected(self):
+        self.add("app")
+        temp = self.state / "generations/.preparing"
+        temp.symlink_to(self.root)
+        self.call("install", "app", error="unsafe_directory")
+        self.assertTrue((self.root / "hardware.json").exists())
+        self.current.unlink()
+        self.current.symlink_to("../../anything")
+        self.call("status", error="invalid_pointer")
