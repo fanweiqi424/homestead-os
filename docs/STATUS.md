@@ -2,6 +2,79 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Core profiles and release trust, 2026-12-12
+
+Commands below use `python3 scripts/homestead.py` with
+`--docker-context desktop-linux`. The older runs used the engineering configuration
+before `--profile core` became the default.
+
+- `benchmark --runs 3 --revision ab8bd96829e027c025491d7781f6ee7a32ec66d523aa1bc2e412b6632cc7b5d8`
+  passed on HVF. Private reports in `.artifacts/vm-1797066267237406000` give
+  median 636,832 KiB root use, 260,180 KiB idle RAM, 0% CPU (range 0–0.05%)
+  and 3,658,059 µs to multi-user. First-boot service CPU was 38,898,000 ns
+  and its peak memory was 3,502,080 bytes. All three VMs powered down.
+- The CMake extension to the compiler media failed the guest configuration
+  step on that revision. An isolated reproduction in the failed VM copy
+  identified missing `ENGINE_init` in target OpenSSL, required by Ubuntu
+  libcurl. The SDK generator now pins the matching private Ubuntu libraries.
+  Guest revalidation is pending.
+- `bootstrap --profile core` extracted and verified 14,985 Buildroot files
+  in a separate directory. `trust-init --key-id PUBLIC_SHA256` retained the
+  public key matched between the last engineering target and its root image.
+  No private material entered the checkout. `build --profile core` started
+  offline after correcting a configuration guard that misidentified
+  `MAKEDUMPFILE_ARCH_SUPPORTS` as Make.
+- The clean build installed both native commands without generating SDK media.
+  The offline fetch guard then stopped at an uncached `host-gettext-tiny`.
+  Buildroot's `make -s BR2_PACKAGE_PROVIDES_HOST_GETTEXT=host-gettext-gnu printvars VARS="HOST_GETTEXT_DEPENDENCIES HOST_GETTEXT_GNU_VERSION BR2_SYSTEM_ENABLE_NLS"`
+  selected cached GNU gettext 0.22.4 with target NLS still disabled.
+  The profile now passes this setting during both package and image builds.
+- `native-test` on the profile and signing changes passed 68 unittest
+  cases, four Core and one collector Rust tests, C++ ASan/UBSan and schema
+  validation. Two temporary assemblies produced identical signed catalogues.
+  A test rollover retained the prior public key. Missing, substituted and
+  broadly readable signing keys were rejected. Using `openssl pkeyutl -verify`
+  with the isolated target's public keys also verified both base signatures
+  in the existing engineering tree and both in the new target tree.
+- `sdk-test` passed for the updated private CMake libraries and compiler set.
+  The allowlist now totals 4,108 files and 769,611,197 bytes before
+  deduplication. Recomputing the compiler manifest matched the 2,820-file
+  manifest in the old development media. `native-cmake@3.28.3001` carries
+  the CMake fix under a separate component identity.
+
+## Native development and recovery, 2026-12-12
+
+- `python3 scripts/homestead.py sdk-test --docker-context desktop-linux`
+  exposed an initial C++ linker error in the relocated SDK. Installing
+  libstdc++ in the relocated compiler's actual search path fixed the error.
+  The final test ran C, C++ and Rust applications and a CMake/Ninja/CTest
+  project from a temporary tree. Its allowlist contains 4,105 files totaling
+  763,602,742 bytes including notices before filesystem compression or object
+  deduplication. The two component manifests pin the emitted file contents.
+- `python3 scripts/homestead.py smoke --sdk --timeout 900 --docker-context desktop-linux --revision 1b057827b0f1ac5c548b4dfcc47db762ac8a780e1040c2bf7bc7c77f7cfce2d7`
+  passed 48 checks and three schemas in 84.48 s on HVF. The initial signed
+  compiler package was imported from a separate read-only filesystem.
+  `nobody` rebuilt both native commands offline with GCC, C++, Rust,
+  Cargo, Make and Ninja. The guest ran the rebuilt inventory and queried
+  verified capabilities using its new Core command. SDK rollback passed.
+  This run preceded adding CMake and CTest.
+- `python3 scripts/homestead.py native-test --docker-context desktop-linux`
+  passed 60 unittest cases, four Core Rust tests, one collector Rust test,
+  C++ sanitizers and fixture schema validation. This includes rejecting
+  writable trust keys and directories and forced recovery without keys
+  or inventory. The last trust-mode guard and explicit compiler selection
+  were added after the engineering image was built. The next clean Core
+  build includes these changes.
+
+- `python3 scripts/homestead.py cycle --docker-context desktop-linux --revision ab8bd96829e027c025491d7781f6ee7a32ec66d523aa1bc2e412b6632cc7b5d8`
+  passed three isolated HVF boots on a shared disposable qcow2 overlay. After
+  a deliberately corrupted test update, normal boot restored version 1.0.0,
+  the enabled service and its configuration. Forced safe boot had no optional
+  roots, then explicit recovery of the prior good generation passed. Each boot
+  reported zero failed services and powered down cleanly. The host and builder
+  removed all test media, including the overlay, retaining private reports in
+  `.artifacts/vm-1797038668255091000`.
+
 ## Core integration, 2026-12-12
 
 `python3 scripts/homestead.py native-test --docker-context desktop-linux`

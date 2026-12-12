@@ -10,12 +10,27 @@ and pushes to this development branch. Keep `main` and the recovery resources in
    validations passed. See [migration evidence](docs/NATIVE-MIGRATION.md).
 2. Core infrastructure. Signed catalogue and resolver (`610656b`), verified active
    capabilities and transaction engine (`94e4bf9`), signed profiles, first boot,
-   service and configuration management, and component recovery passed 56
-   fixture/workflow tests and 44 engineering guest checks. The Pilot interface
-   denies all requests. See [Core](docs/CORE.md). Next verify the optional
-   toolchain and a guest rebuild of the native runtime.
-3. Consolidation. Build and measure an isolated Python-free Core, keeping
-   scientific software separately available and preserving the builder.
+   service and configuration management, and component recovery (`39e18e6`)
+   passed 44 engineering guest checks. The optional development SDK passed
+   48 checks including an unprivileged guest rebuild of both native commands.
+   The Pilot interface denies all requests. See [Core](docs/CORE.md) and
+   [development tools](docs/DEVELOPMENT-TOOLS.md). The new trust-directory
+   checks and rollover pass in the 68-case builder suite.
+3. Consolidation in progress. The isolated Core defaults to `build/core_defconfig`.
+   Its offline build resumed using cached host GNU gettext. The engineering
+   profile remains available. The SDK now has an independent generation
+   command. Revalidate CMake's private OpenSSL libraries in the guest.
+
+### Acceptance checklist
+
+- [x] Establish a three-boot engineering reference and identify the CMake ABI failure.
+- [x] Initialize protected release trust with the pinned prior image verification key.
+- [x] Validate rebuild continuity and explicit rollover on temporary keys.
+- [ ] Validate verified payload reuse, retention, capacity and reserve checks.
+- [ ] Validate live safe recovery, failed activation and durable interruption recovery.
+- [ ] Run Core, SDK and three-boot recovery checks on the consolidated image.
+- [ ] Measure Core installed size, RAM, CPU and boot latency, then retain verified media.
+- [ ] Publish validated development commits. Leave Pilot disabled.
 
 The reserved future Covenant authorization boundary belongs in Core. No USB
 presence check grants access. No Pilot execution is enabled in this milestone.

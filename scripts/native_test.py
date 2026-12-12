@@ -26,6 +26,9 @@ def main():
                 raise ValueError("Only regular test sources allowed")
             archive.extractall(filter="data")
         core = Path("native/package/homestead-core/src")
+        if sys.argv[2] == "sdk-test":
+            subprocess.run(["python3", core.parent / "sdk.py", host, output / "target"], check=True)
+            return
         if core.is_dir():
             subprocess.run(["python3", core.parent / "vendor.py", output.parents[1] / "downloads", core], check=True)
             os.environ["CARGO_HOME"] = str(Path(tmp) / "cargo")

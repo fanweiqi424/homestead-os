@@ -50,10 +50,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual((revision, data), host.inputs())
         with tempfile.TemporaryDirectory() as tmp:
             builder.unpack_inputs(data, Path(tmp))
-            self.assertEqual((Path(tmp) / "homestead_defconfig").read_bytes(), (ROOT / "homestead_defconfig").read_bytes())
+            self.assertEqual((Path(tmp) / "homestead_defconfig").read_bytes(), (ROOT / "build/core_defconfig").read_bytes())
             self.assertTrue((Path(tmp) / "native/package/homestead-hardware/src/main.rs").is_file())
             self.assertFalse((Path(tmp) / "AGENTS.md").exists())
             self.assertFalse((Path(tmp) / ".git").exists())
+
+    def test_minimal_build_is_independent_of_optional_sdk_and_engineering(self):
+        for profile in ("engineering", "core"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _, data = host.inputs(profile=profile)
+                builder.unpack_inputs(data, root)
+                self.assertEqual((root / "build/profile").read_text(), profile)
+                self.assertFalse(list(root.rglob("sdk.py")) or list(root.rglob("cmake_local.py")))
+                self.assertNotIn("make_media", (root / "native/package/homestead-core/assemble.py").read_text())
+                self.assertFalse((root / "native/package/homestead-core/trust.json").exists())
+                config = builder.config_values((root / "homestead_defconfig").read_text())
+                for flag in ("BR2_PACKAGE_PYTHON3", "BR2_PACKAGE_MAKE", "BR2_TOOLCHAIN_BUILDROOT_FORTRAN"):
+                    self.assertEqual(config.get(flag) == "y", profile == "engineering")
+                self.assertEqual(bool(list(root.rglob("postgresql.service.d"))), profile == "engineering")
+                if profile == "engineering":
+                    self.assertEqual((root / "homestead_defconfig").read_bytes(), (ROOT / "homestead_defconfig").read_bytes())
+        self.assertNotEqual(host.inputs(profile="core")[0], host.inputs(profile="engineering")[0])
 
     def test_rejects_unsafe_archive_members_before_writes(self):
         for name, kind in (("../escape", tarfile.REGTYPE), ("/escape", tarfile.REGTYPE),
@@ -79,11 +97,57 @@ class WorkflowTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 host.parse_smoke(output, code)
 
+    def test_minimal_smoke_enforces_native_checks_without_python(self):
+        self.assertTrue(host.CORE_CHECKS <= host.MINIMAL_CHECKS)
+        self.assertNotIn("postgresql", host.MINIMAL_CHECKS)
+        def report(keys):
+            return "HOMESTEAD_SMOKE " + json.dumps(dict(
+                schema_version=1, passed=True, checks=dict.fromkeys(keys, True))) + "\nPower down"
+        self.assertTrue(host.parse_smoke(report(host.MINIMAL_CHECKS), 0, minimal=True)["passed"])
+        for missing in ("core_no_python", "core_no_engineering", "hardware_diagnostics", "core_rollback"):
+            with self.assertRaises(RuntimeError):
+                host.parse_smoke(report(host.MINIMAL_CHECKS - {missing}), 0, minimal=True)
+        with self.assertRaises(RuntimeError):
+            host.parse_smoke(report(host.MINIMAL_CHECKS), 0)
+        with self.assertRaises(RuntimeError):
+            host.parse_smoke(report(host.EXPECTED_SMOKE_CHECKS), 0, minimal=True)
+
     def test_vm_has_no_network_and_uses_disposable_overlay(self):
         args = host.qemu_command(Path("/test"), "tcg")
         self.assertEqual(args[args.index("-nic") + 1], "none")
         self.assertIn("snapshot=on", args[args.index("-drive") + 1])
         self.assertEqual(args[args.index("-cpu") + 1], "max")
+
+    def test_sdk_media_is_read_only_and_requires_guest_rebuild(self):
+        cmd = host.qemu_command(Path("/vm"), "hvf", sdk=True)
+        self.assertEqual(cmd.count("-drive"), 2)
+        self.assertIn("homestead.sdk=1", cmd[cmd.index("-append") + 1])
+        self.assertIn("file=/vm/native-sdk.ext2,if=virtio,format=raw,readonly=on", cmd)
+        def report(checks):
+            return "HOMESTEAD_SMOKE " + json.dumps(dict(
+                schema_version=1, passed=True, checks=dict.fromkeys(checks, True))) + "\nPower down"
+        expected = host.EXPECTED_SMOKE_CHECKS | host.SDK_CHECKS
+        self.assertTrue(host.parse_smoke(report(expected), 0, sdk=True)["passed"])
+        with self.assertRaises(RuntimeError):
+            host.parse_smoke(report(expected - {"sdk_rebuild"}), 0, sdk=True)
+        with self.assertRaises(RuntimeError):
+            host.parse_smoke(report(expected), 0)
+
+    def test_recovery_uses_only_private_overlay_and_checks_phase(self):
+        for phase in (1, 2, 3):
+            cmd = host.qemu_command(Path("/vm"), "hvf", cycle=phase)
+            self.assertEqual(cmd[cmd.index("-drive") + 1], "file=/vm/cycle.qcow2,if=virtio,format=qcow2")
+            self.assertEqual(cmd[cmd.index("-nic") + 1], "none")
+            line = cmd[cmd.index("-append") + 1]
+            self.assertIn(f"homestead.cycle={phase}", line)
+            self.assertEqual("homestead.recovery=safe" in line, phase == 3)
+            report = "HOMESTEAD_CYCLE " + json.dumps(dict(
+                phase=str(phase), passed=True, error=None)) + "\nPower down"
+            self.assertTrue(host.parse_cycle(report, 0, phase)["passed"])
+            for invalid, code, wrong in [(report, 1, phase), (report, 0, phase + 1),
+                                         (report + report, 0, phase), (report[:-10], 0, phase)]:
+                with self.assertRaises(RuntimeError):
+                    host.parse_cycle(invalid, code, wrong)
 
     def test_benchmark_requires_complete_positive_samples(self):
         data = dict(native=True, collector_bytes=100, multi_user_us=123, idle_used_kib=456,

@@ -157,7 +157,7 @@ def release_image(state, run_id, revision):
             or (run / "revision").read_text() != revision):
         raise ValueError("Unknown disposable image")
     # Only this workflow's named disposable files, never a build or recovery image.
-    names = ("rootfs.ext2", "bzImage", "guest.rs", "benchmark", "homestead-smoke.service",
+    names = ("rootfs.ext2", "bzImage", "native-sdk.ext2", "guest.rs", "benchmark", "homestead-smoke.service",
              "homestead-smoke.timer", "debugfs.commands", "prepare.log", "revision")
     if any(p.name not in names or p.is_symlink() or not p.is_file() for p in run.iterdir()):
         raise ValueError("Unexpected files in disposable run")
@@ -168,10 +168,13 @@ def release_image(state, run_id, revision):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "test-image", "bench-image", "release-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "bench-image", "sdk-image", "cycle-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
+    parser.add_argument("--profile", choices=("core", "engineering"), default="core")
     parser.add_argument("--revision")
     parser.add_argument("--run")
+    parser.add_argument("--key-id")
+    parser.add_argument("--media-revision")
     parser.add_argument("--recipe", required=True)
     args = parser.parse_args()
     if os.getuid() == 0:
@@ -180,8 +183,11 @@ def main():
     workspace = Path(args.workspace)
     if not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(workspace)) or ".." in workspace.parts:
         raise ValueError("Workspace must be an absolute path without shell metacharacters")
-    source = workspace / ("buildroot-" + recipe["buildroot_version"])
+    engineering = workspace / ("buildroot-" + recipe["buildroot_version"])
     state = workspace / "homestead-dev"
+    minimal = args.profile == "core"
+    work = state / "core" if minimal else state
+    source = work / engineering.name if minimal else engineering
     if args.action == "doctor":
         print(json.dumps({"uid": os.getuid(), "cpus": os.cpu_count(),
                           "free_gib": round(shutil.disk_usage(workspace).free / 2**30, 1),
@@ -192,6 +198,7 @@ def main():
         return
     os.umask(0o077)
     state.mkdir(mode=0o700, exist_ok=True)
+    work.mkdir(mode=0o700, exist_ok=True)
     # A complete exported snapshot has no shared build state. A subsequent
     # build can hold build.lock while this VM is finishing its last boot.
     if args.action == "release-image":
@@ -218,7 +225,7 @@ def main():
                 raise ValueError("Buildroot archive checksum mismatch")
             if not source.exists():
                 # Pinned upstream archive only; never download or replace an existing tree.
-                extract_source(archive, workspace, source.name)
+                extract_source(archive, source.parent, source.name)
             count = verify_source(source, archive, recipe)
             print(json.dumps({"source_verified_files": count, "archive_sha256": recipe["archive_sha256"]}))
             return
@@ -239,17 +246,41 @@ def main():
             return
         if not stage.is_dir():
             raise ValueError("Run sync before building or testing")
+        if (stage / "build/profile").read_text().strip() != args.profile:
+            raise ValueError("Selected build profile does not match the staged revision")
+        trust_dir = state / "trust"
+        sys.path.insert(0, str(stage / "native/package/homestead-core"))
+        sys.dont_write_bytecode = True
+        if args.action.startswith("trust") or args.action == "build":
+            import trust
+            if args.action == "trust-init":
+                previous = engineering / "output/target/usr/share/homestead/release.pub"
+                trust.initialize(trust_dir, previous if previous.exists() else None, args.key_id)
+            elif args.action == "trust-rollover":
+                trust.rollover(trust_dir, args.key_id)
+            elif args.action == "trust-retire":
+                trust.retire(trust_dir, args.key_id)
+            if not trust_dir.is_dir():
+                raise ValueError("Release trust missing. Explicit trust-init or restore required")
+            release = trust.summary(trust_dir)
+            if args.action != "build":
+                print(json.dumps(release))
+                return
         if args.action == "build":
             verify_source(source, workspace / (source.name + ".tar.xz"), recipe)
             config = source / ".config"
             original = config.read_text() if config.exists() else ""
-            backup = state / "config-before-phase2"
+            auth_source = original
+            if not original and minimal and (engineering / ".config").is_file():
+                auth_source = (engineering / ".config").read_text()
+            backup = work / "config-before-phase2"
             if original and not backup.exists():
                 backup.write_text(original)
-            local = state / "local_defconfig"
-            local.write_text(render_config((stage / "homestead_defconfig").read_text(), stage, workspace, original))
-            log = state / f"build-{time.time_ns()}.log"
-            env = dict(os.environ, SOURCE_DATE_EPOCH=str(recipe["source_date_epoch"]), TZ="UTC", LC_ALL="C")
+            local = work / "local_defconfig"
+            local.write_text(render_config((stage / "homestead_defconfig").read_text(), stage, workspace, auth_source))
+            log = work / f"build-{time.time_ns()}.log"
+            env = dict(os.environ, HOMESTEAD_TRUST_DIR=str(trust_dir), PYTHONDONTWRITEBYTECODE="1",
+                       SOURCE_DATE_EPOCH=str(recipe["source_date_epoch"]), TZ="UTC", LC_ALL="C")
             try:
                 external = f"BR2_EXTERNAL={stage}/native"
                 run_logged(["make", external, f"BR2_DEFCONFIG={local}", "defconfig"], source, log, env)
@@ -258,7 +289,10 @@ def main():
                     raise RuntimeError("Native hardware package not selected; check Rust and toolchain support")
                 if configured.get("BR2_PACKAGE_HOMESTEAD_CORE") != "y":
                     raise RuntimeError("Native Core package not selected")
-                previous = config_values(original)
+                if minimal and any(configured.get("BR2_PACKAGE_" + name) == "y"
+                                   for name in ("PYTHON3", "POSTGRESQL", "MAKE")):
+                    raise RuntimeError("Unexpected engineering dependency in minimal configuration")
+                previous = config_values(auth_source)
                 for key in AUTH_KEYS:
                     if key in previous and configured.get(key, "n") != previous[key]:
                         raise RuntimeError("Authentication preservation check failed")
@@ -268,6 +302,10 @@ def main():
                 raise
             # Cached dependencies only. Missing source archives must fail, not download.
             no_download = [f"BR2_{x}=/bin/false" for x in ("WGET", "GIT", "SVN", "HG", "BZR", "CVS", "SCP")]
+            if minimal:
+                # NLS stays off on target. Use the existing hash-pinned host
+                # provider without fetching gettext-tiny just to run msgfmt.
+                no_download.append("BR2_PACKAGE_PROVIDES_HOST_GETTEXT=host-gettext-gnu")
             # Local package input may change without a version bump. Rebuild only it.
             run_logged(["make", external, "homestead-hardware-dirclean", "homestead-core-dirclean"], source, log, env)
             run_logged(["make", external, f"-j{recipe['jobs']}", *no_download, "homestead-core"], source, log, env)
@@ -299,11 +337,48 @@ def main():
                       "core_libraries": re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", core_dynamic),
                       "collector_libraries": re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dynamic),
                       "images": {n: digest(images / n) for n in ("bzImage", "rootfs.ext2")}}
-            (state / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
+            result["profile"] = args.profile
+            result["release"] = release
+            (work / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result))
             return
-        if args.action in {"test-image", "bench-image"}:
-            record = json.loads((state / "last-build.json").read_text())
+        if args.action == "sdk":
+            record = json.loads((work / "last-build.json").read_text())
+            if record["revision"] != args.revision or record["profile"] != args.profile:
+                raise ValueError("Build the selected profile before generating optional media")
+            import trust
+            if record["release"] != trust.summary(trust_dir):
+                raise ValueError("Rebuild this profile after modifying release trust")
+            key, _ = trust.load(trust_dir)
+            images = source / "output/images"
+            if any(digest(images / n) != h for n, h in record["images"].items()):
+                raise ValueError("Built images changed since recorded build")
+            data = sys.stdin.buffer.read(2**20)
+            if hashlib.sha256(data).hexdigest() != args.media_revision:
+                raise ValueError("SDK source digest mismatch")
+            tools = json.loads(data)
+            if set(tools) != {"sdk.py", "cmake_local.py"}:
+                raise ValueError("Unexpected SDK generator")
+            with tempfile.TemporaryDirectory(dir=work) as tmp:
+                scratch = Path(tmp)
+                for name, text in tools.items():
+                    (scratch / name).write_text(text)
+                sys.path.insert(0, tmp)
+                from sdk import make_media
+                output = engineering / "output"
+                build = source / "output/build/homestead-core-0.1.0"
+                hardware = stage / "native/package/homestead-hardware/src"
+                os.environ["PATH"] = f"{output}/host/bin:" + os.environ["PATH"]
+                make_media(output / "host", output / "target", build, key, scratch, hardware)
+                image = scratch / "native-sdk.ext2"
+                record.update(sdk_sha256=digest(image), sdk_revision=args.media_revision)
+                image.replace(images / image.name)
+                (scratch / "record").write_text(json.dumps(record, indent=2) + "\n")
+                (scratch / "record").replace(work / "last-build.json")
+            print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256")}))
+            return
+        if args.action in {"test-image", "bench-image", "sdk-image", "cycle-image"}:
+            record = json.loads((work / "last-build.json").read_text())
             if record["revision"] != args.revision:
                 raise ValueError("Build the current inputs before testing")
             images = source / "output/images"
@@ -315,6 +390,13 @@ def main():
             guest = stage / "scripts/guest_smoke.py"
             destination = "/usr/lib/homestead-smoke.py"
             execute = "/usr/bin/python3 " + destination
+            build = source / "output/build/homestead-core-0.1.0"
+            binary = build / "target/x86_64-unknown-linux-gnu/release/homestead-check"
+            if minimal or args.action == "cycle-image":
+                guest = binary
+                destination = execute = "/usr/lib/homestead-check"
+                if args.action != "cycle-image":
+                    execute += " --core"
             if args.action == "bench-image":
                 code = run / "guest.rs"
                 code.write_bytes(sys.stdin.buffer.read(2**20))
@@ -324,10 +406,15 @@ def main():
                             "-C", f"linker={tools}/x86_64-homestead-linux-gnu-gcc", code, "-o", guest],
                            source, run / "prepare.log")
                 destination = execute = "/usr/lib/homestead-benchmark"
-            for name in ("bzImage", "rootfs.ext2"):
+            media = ["bzImage", "rootfs.ext2"]
+            if args.action == "sdk-image":
+                if not record.get("sdk_sha256") or digest(images / "native-sdk.ext2") != record["sdk_sha256"]:
+                    raise ValueError("Missing or modified SDK image")
+                media.append("native-sdk.ext2")
+            for name in media:
                 subprocess.run(["cp", "--sparse=always", str(images / name), str(run / name)], check=True)
             service = run / "homestead-smoke.service"
-            service.write_text(f"[Unit]\nDescription=Disposable Homestead test\nAfter=multi-user.target\nConditionKernelCommandLine=homestead.test=1\n[Service]\nType=oneshot\nExecStart={execute}\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n")
+            service.write_text(f"[Unit]\nDescription=Disposable Homestead test\nAfter=multi-user.target\nConditionKernelCommandLine=homestead.test=1\n[Service]\nType=oneshot\nTimeoutStartSec=900\nExecStart={execute}\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n")
             timer = run / "homestead-smoke.timer"
             timer.write_text("[Unit]\nDescription=Disposable smoke test timer\n[Timer]\nOnBootSec=12s\n[Install]\nWantedBy=timers.target\n")
             commands = [f"write {guest} {destination}",
@@ -337,11 +424,11 @@ def main():
             verify = [(destination, guest),
                       ("/etc/systemd/system/homestead-smoke.service", service),
                       ("/etc/systemd/system/homestead-smoke.timer", timer)]
-            if args.action == "test-image":
-                build = source / "output/build/homestead-core-0.1.0"
-                binary = build / "target/x86_64-unknown-linux-gnu/release/homestead-check"
-                commands.extend([f"write {binary} /usr/lib/homestead-check", "mkdir /usr/lib/homestead-fixture"])
-                verify.append(("/usr/lib/homestead-check", binary))
+            if args.action != "bench-image":
+                if guest != binary:
+                    commands.append(f"write {binary} /usr/lib/homestead-check")
+                    verify.append(("/usr/lib/homestead-check", binary))
+                commands.append("mkdir /usr/lib/homestead-fixture")
                 for sub in ("manifests", "objects"):
                     parent = "/usr/lib/homestead-fixture/" + sub
                     commands.append("mkdir " + parent)
@@ -359,7 +446,7 @@ def main():
                 if r.stdout != expected.read_bytes():
                     raise RuntimeError("Disposable test injection failed")
             print(json.dumps({"directory": str(run), "revision": args.revision,
-                              "images": {n: digest(run / n) for n in ("bzImage", "rootfs.ext2")}}))
+                              "images": {n: digest(run / n) for n in media}}))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "native/package/homestead-core"))
 import bundle
+import trust
 
 
 class CoreFixture(unittest.TestCase):
@@ -69,6 +70,92 @@ class CoreFixture(unittest.TestCase):
         return bundle.package(directory or self.cat, self.key, metadata, entries)
 
 
+class ReleaseTrustTests(CoreFixture):
+    def expose(self, directory):
+        key, keys = trust.load(directory)
+        (self.base / "release.pub").write_bytes(keys[key.stem])
+        (self.base / "release-history.pub").write_bytes(b"".join(v for k,v in keys.items() if k != key.stem))
+        return key
+
+    def test_migration_rebuild_rollover_and_explicit_retirement(self):
+        self.add("legacy", payload={"lib/unchanged": b"retained"})
+        self.call("first-boot")
+        self.call("install", "legacy")
+        directory = self.root / "trust"
+        previous = self.base / "release.pub"
+        old = trust.identity(self.public)
+        with self.assertRaises(ValueError):
+            trust.initialize(directory, previous, "0"*64)
+        self.assertFalse(directory.exists())
+        trust.initialize(directory, previous, old)
+        key = self.expose(directory)
+        self.assertEqual(trust.summary(directory)["active"], key.stem)
+        self.assertEqual(self.expose(directory), key)
+        self.assertEqual(self.call("verify")["packages"], 1)
+        self.assertEqual({p.suffix for p in self.base.glob("*") if p.is_file()}, {".pub"})
+        bundle.package(self.cat, key, dict(name="current", capabilities=["app.current"]), [])
+        self.call("install","current")
+        with self.assertRaises(ValueError):
+            trust.rollover(directory, old)
+        trust.rollover(directory, key.stem)
+        rotated = self.expose(directory)
+        self.assertNotEqual(rotated, key)
+        self.assertTrue(key.exists())
+        self.assertEqual(self.call("verify")["packages"], 2)
+        self.call("rollback")
+        self.assertEqual(self.call("verify")["packages"], 1)
+        with self.assertRaises(ValueError):
+            trust.retire(directory, rotated.stem)
+        trust.retire(directory, old)
+        self.expose(directory)
+        self.call("verify", error="invalid_signature")
+        self.call("recover","safe")
+
+    def test_lost_substituted_or_readable_key_never_regenerates(self):
+        directory=self.root/"keys"
+        trust.initialize(directory)
+        key, _ = trust.load(directory)
+        key.chmod(0o644)
+        with self.assertRaises(ValueError):
+            trust.load(directory)
+        key.chmod(0o600)
+        key.unlink()
+        with self.assertRaises(FileNotFoundError):
+            trust.load(directory)
+        with self.assertRaises(ValueError):
+            trust.initialize(directory)
+        self.assertFalse(key.exists())
+        key.symlink_to(self.key)
+        with self.assertRaises(ValueError):
+            trust.load(directory)
+        key.unlink()
+        bundle.generate_key(key)
+        with self.assertRaises(ValueError):
+            trust.load(directory)
+
+    def test_interrupted_rollover_preserves_authorized_signer(self):
+        from unittest.mock import patch
+        directory=self.root/"trust"
+        trust.initialize(directory)
+        old=trust.summary(directory)
+        with patch.object(trust.os,"replace",side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                trust.rollover(directory,old["active"])
+        self.assertEqual(trust.summary(directory),old)
+
+    def test_history_is_protected_and_bounded(self):
+        history=self.base/"release-history.pub"
+        for data in (bytes(33),bytes(16*32)):
+            history.write_bytes(data)
+            self.call("catalogue",error="invalid_public_key")
+        history.write_bytes(self.public)
+        history.chmod(0o666)
+        self.call("catalogue",error="invalid_public_key")
+        history.unlink()
+        history.symlink_to(self.base/"release.pub")
+        self.call("catalogue",error="invalid_public_key")
+
+
 class CatalogueTests(CoreFixture):
     def test_signed_diamond_is_deduplicated_and_deterministic(self):
         self.add("math", payload={"lib/math.so": b"lib"})
@@ -95,6 +182,15 @@ class CatalogueTests(CoreFixture):
         self.add("tool")
         (self.base / "release.pub").write_bytes(bytes(32))
         self.call("providers", error="invalid_signature")
+
+    def test_writable_key_or_directory_never_authorizes_packages(self):
+        self.add("tool")
+        key = self.base / "release.pub"
+        key.chmod(0o666)
+        self.call("catalogue", error="invalid_public_key")
+        key.chmod(0o644)
+        self.base.chmod(0o777)
+        self.call("plan", "tool", error="unsafe_directory")
 
     def test_versions_and_hardware_are_resolved_numerically(self):
         self.add("tool", "1.2.0")
@@ -340,6 +436,19 @@ class ManagementTests(CoreFixture):
         self.call("recover", "safe")
         self.assertEqual(self.call("profile")["profile"], "safe")
         self.call("recover", "../../foo", error="invalid_generation")
+
+    def test_forced_recovery_needs_neither_keys_nor_live_inventory(self):
+        self.add("app")
+        self.call("first-boot")
+        self.call("install", "app")
+        (self.root / "hardware.json").unlink()
+        (self.base / "release.pub").unlink()
+        (self.root / "proc").mkdir()
+        (self.root / "proc/cmdline").write_text("homestead.recovery=safe")
+        safe = self.call("first-boot")
+        self.assertEqual(safe["plan"]["roots"], [])
+        self.assertEqual(safe["plan"]["capabilities"], {})
+        self.call("install", "app", error="no_trusted_public_key")
 
     def test_configuration_choices_are_signed_and_rollbackable(self):
         self.add("camera", kind="configuration", settings={"policy": ["manual", "auto"]})

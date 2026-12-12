@@ -34,6 +34,33 @@ collisions and file or parent-path conflicts. A constrained component requires
 positive observations. CPU flags must be common to all CPUs, PCI vendor and
 device must be observed together, and a kernel pin must match exactly.
 
+## Release trust
+
+The offline builder stores its signing keys and atomic trust record in
+`/workspace/homestead-dev/trust`, separate from source stages and Buildroot
+output. The directory is private to the builder. An explicit `trust-init`
+creates it once. To migrate from the prior ephemeral signing scheme, supply
+`--key-id` with the independently checked SHA-256 of that installation's
+32-byte release public key. Only a matching prior public key is retained.
+A missing or changed signing key stops builds. Restore the protected trust
+directory from owner-controlled backup if it is lost. An empty replacement
+directory cannot recover trust. No private signing key is needed in the guest.
+
+Use `python3 scripts/homestead.py trust --docker-context desktop-linux` to list
+public fingerprints. For an authorized rollover, use `trust-rollover --key-id CURRENT`
+with the same Docker context, then rebuild Core and optional SDK media. The
+previous keys remain accepted. Each guest reads the active key and up to 15
+previous raw 32-byte public keys concatenated in `release-history.pub` under
+the same root-owned directory. Existing installed images must receive this
+updated trust through an authenticated image update before using new media.
+A prior image does not automatically recognize future signers.
+
+Only an explicit `trust-retire --key-id INACTIVE` drops a prior public key from
+subsequent builds. First replace or re-sign any catalogue and rollback state
+relying on that key. Retiring it can make old generations unverifiable.
+The operation leaves private files in the builder intact. Never transfer
+the trust directory through Git, the SDK or a guest filesystem.
+
 ## Build inputs
 
 The project uses Rust 1.82, OpenSSL 3 EVP and the Buildroot-pinned
@@ -123,9 +150,4 @@ a minimal safe generation. The included virtio profile matches 1af4:1001 or
   commands recover components on a bootable OS. Independent boot recovery
   still requires protected media.
 
-The base signing key is generated for the image in a private temporary
-directory, signs the base catalogue and disposable acceptance data, and is
-discarded. Only the public half is installed. This binds components to a
-specific build. It is not an owner update authority, a secure boot chain or
-a reproducible release key. Rebuilds require revalidation of trust and prior
-generations. A production key rollover process remains outside this VM test.
+See [release trust](#release-trust) for signing continuity and rollover.

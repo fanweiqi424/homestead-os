@@ -6,17 +6,32 @@ run as `builder`, never root. The existing container/volume are reused. No host
 packages, Docker settings, checkpoints or original `/workspace/homestead_*`
 inputs are changed. Obtain Docker permission in the execution environment first.
 
-From the repository root:
+Core is the default profile. It has its own Buildroot tree and outputs under
+`/workspace/homestead-dev/core`. Select `--profile engineering` to use
+the original tree and the optional Python/scientific stack. Both use the
+same offline cache, private signing state and builder lock. The minimal
+target needs neither Python nor SDK media.
+
+Run the following in the repository root. For a first build on a new
+builder, initialize [release trust](CORE.md#release-trust) after bootstrap.
+Keep an existing trust directory across subsequent builds.
 
 ```sh
 python3 scripts/homestead.py test
 python3 scripts/homestead.py native-test
 python3 scripts/homestead.py doctor
 python3 scripts/homestead.py bootstrap
+python3 scripts/homestead.py trust
 python3 scripts/homestead.py sync
 python3 scripts/homestead.py build
 python3 scripts/homestead.py smoke
+python3 scripts/homestead.py cycle
 python3 scripts/homestead.py benchmark --runs 3
+
+# Optional SDK, requires the prepared engineering builder outputs
+python3 scripts/homestead.py sdk-test
+python3 scripts/homestead.py sdk
+python3 scripts/homestead.py smoke --sdk --timeout 900
 ```
 
 `bootstrap` verifies the cached, pinned Buildroot archive and every original
@@ -43,13 +58,16 @@ inputs have changed. The digest must match the recorded successful build.
 
 Sync sends only the defconfig, kernel fragment, overlay, native packages, recipe and required
 builder/test scripts. A deterministic tar SHA256 identifies the input revision.
+The SDK scripts travel only during the separate `sdk` action. Its generator
+digest, image checksum and associated Core build are recorded together.
 Inputs are staged under `/workspace/homestead-dev/revisions/`; original live
 inputs are untouched. Build scripts reject credential file names, links and
 archive traversal. Only versioned sanitized build inputs belong in these trees.
 
 The effective Buildroot `.config` is updated for the staged paths. Existing root
-login/password settings are retained privately; a fresh build keeps root login
-disabled. The original effective configuration is saved once in the private
+login settings are retained privately. The first isolated Core build
+takes those two settings from the local engineering configuration if present.
+Without an existing local configuration, root login remains disabled. The original effective configuration is saved once in the private
 development directory. Authentication is never printed or exported as metadata.
 To provision physical deployment authentication, the owner must use Buildroot's
 local configuration interface; never put credentials in the repository. The VM
@@ -61,6 +79,10 @@ before starting. All contributors must use this entry point to avoid races with
 manual builds. Download commands are disabled: missing cached dependencies fail
 and require a separately authorized acquisition step. Incremental output and
 compiler cache are reused; no clean or full rebuild is performed automatically.
+
+The Core build selects Buildroot's cached `host-gettext-gnu` provider
+on the make command line. This keeps target NLS disabled while supplying
+the build host's message tool without a separate gettext-tiny download.
 
 Build logs and configuration backups stay private in the builder. Image SHA256s
 and the input revision are recorded in `last-build.json`. Only successful builds
@@ -97,4 +119,6 @@ suite when rustc is unavailable and cannot substitute for `native-test`.
 A smoke pass requires the exact expected checks, schema validation of all
 three VM inventories on the host, and clean poweroff. `benchmark` injects a
 standalone Rust measurement program into a different disposable image.
-See [native migration](NATIVE-MIGRATION.md) for methodology and results.
+For separate SDK media, the guest rebuild and the recovery cycle, see
+[development tools](DEVELOPMENT-TOOLS.md). See [native migration](NATIVE-MIGRATION.md)
+for discovery methodology and results.

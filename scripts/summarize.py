@@ -18,8 +18,11 @@ def summary(directory):
         parse_benchmark("HOMESTEAD_BENCH " + json.dumps(row) + "\nPower down", 0)
     result = {"revision": rows[0]["revision"], "acceleration": rows[0]["acceleration"],
               "native": rows[0]["native"], "boots": len(rows)}
+    optional = ("manager_bytes", "first_boot_cpu_ns", "first_boot_peak_bytes")
     for key in ("collector_bytes", "multi_user_us", "idle_used_kib", "idle_busy_pct",
-                "root_used_kib", "default_us", "no_tools_us", "diagnostics_us"):
+                "root_used_kib", "default_us", "no_tools_us", "diagnostics_us", *optional):
+        if key in optional and not all(type(row.get(key)) is int and row[key] > 0 for row in rows):
+            continue
         values = [sample for row in rows for sample in (row[key] if isinstance(row[key], list) else [row[key]])]
         result[key] = dict(n=len(values), median=median(values), minimum=min(values), maximum=max(values))
     return result

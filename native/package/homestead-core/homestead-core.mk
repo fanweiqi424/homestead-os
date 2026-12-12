@@ -14,7 +14,7 @@ define HOMESTEAD_CORE_BUILD_CMDS
 	cd $(@D) && $(TARGET_MAKE_ENV) CARGO_HOME=$(@D)/cargo-home \
 		CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$(TARGET_CROSS)gcc \
 		RUSTFLAGS="-C link-arg=-Wl,-z,relro,-z,now -D warnings" \
-		$(HOST_DIR)/bin/cargo build --release --locked --offline --target $(RUSTC_TARGET_NAME) -j8
+		$(HOST_DIR)/bin/cargo build --release --locked --offline --target $(RUSTC_TARGET_NAME)
 endef
 
 define HOMESTEAD_CORE_INSTALL_TARGET_CMDS
@@ -23,7 +23,7 @@ define HOMESTEAD_CORE_INSTALL_TARGET_CMDS
 	$(INSTALL) -d -m 0755 $(TARGET_DIR)/usr/lib/firmware/updates
 	ln -sfn /var/lib/homestead/current/tree/firmware $(TARGET_DIR)/usr/lib/firmware/updates/homestead
 	PATH="$(HOST_DIR)/bin:$(BR_PATH)" /usr/bin/python3 $(HOMESTEAD_CORE_DIR_BASE)/assemble.py \
-		$(TARGET_DIR) $(@D) $(HOMESTEAD_CORE_RELEASE) $(HOST_DIR)
+		$(TARGET_DIR) $(@D) $(HOMESTEAD_CORE_RELEASE) "$(HOMESTEAD_TRUST_DIR)"
 endef
 
 define HOMESTEAD_CORE_INSTALL_INIT_SYSTEMD

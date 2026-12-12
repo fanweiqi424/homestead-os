@@ -13,7 +13,7 @@ use std::{
     env,
     fs::{File, OpenOptions},
     io::Read,
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process,
 };
@@ -54,16 +54,33 @@ impl Context {
         let base = root.join("usr/share/homestead");
         let state = root.join("var/lib/homestead");
         let mut keys = vec![];
-        for file in [
-            base.join("release.pub"),
-            root.join("etc/homestead/owner.pub"),
+        for (file, history) in [
+            (base.join("release.pub"), false),
+            (base.join("release-history.pub"), true),
+            (root.join("etc/homestead/owner.pub"), false),
         ] {
+            if file.is_symlink() {
+                return fail("invalid_public_key");
+            }
             if file.try_exists()? {
-                let key = read_file(&file, 32)?;
-                if key.len() != 32 {
+                store::checked_dir(file.parent().ok_or("untrusted_key_directory")?)?;
+                let mut trusted = open_file(&file)?;
+                let meta = trusted.metadata()?;
+                #[cfg(not(feature = "fixture"))]
+                if meta.uid() != 0 {
+                    return fail("untrusted_key_owner");
+                }
+                if (if history {
+                    meta.len() > 15 * 32 || meta.len() % 32 != 0
+                } else {
+                    meta.len() != 32
+                }) || meta.mode() & 0o022 != 0
+                {
                     return fail("invalid_public_key");
                 }
-                keys.push(key);
+                let mut key = vec![0; meta.len() as usize];
+                trusted.read_exact(&mut key)?;
+                keys.extend(key.chunks_exact(32).map(|k| k.to_vec()));
             }
         }
         if keys.is_empty() {
@@ -125,6 +142,25 @@ fn run(mut args: Vec<String>) -> Result<Value> {
         return fail("usage");
     }
     let action = args.remove(0);
+    let emergency = (action == "recover" && args.as_slice() == ["safe"])
+        || (action == "first-boot"
+            && args.is_empty()
+            && std::fs::read_to_string(root.join("proc/cmdline"))
+                .unwrap_or_default()
+                .split_whitespace()
+                .any(|s| s == "homestead.recovery=safe"));
+    if emergency {
+        // Empty recovery cannot grant any component, even without the collector
+        // or a readable release key. No command line enables root login.
+        let ctx = Context::new(root.clone()).unwrap_or_else(|_| Context {
+            base: root.join("usr/share/homestead"),
+            state: root.join("var/lib/homestead"),
+            root,
+            keys: Vec::new(),
+        });
+        let _lock = ctx.lock(auth::Operation::Recovery)?;
+        return ctx.recover_locked("safe", &Hardware::detect(&ctx.root).unwrap_or_default());
+    }
     let ctx = Context::new(root)?;
     let hw = Hardware::detect(&ctx.root)?;
     match action.as_str() {

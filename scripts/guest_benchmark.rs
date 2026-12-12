@@ -102,8 +102,26 @@ fn measure() {
         }
         samples.push(us);
     }
-    println!("HOMESTEAD_BENCH {{\"native\":{},\"collector_bytes\":{},\"multi_user_us\":{},\"idle_used_kib\":{},\"idle_busy_pct\":{:.4},\"root_used_kib\":{},\"default_us\":{:?},\"no_tools_us\":{:?},\"diagnostics_us\":{:?}}}",
-             is_native, bytes, boot, used, busy, disk_kib, samples[0], samples[1], samples.last().filter(|_| is_native).unwrap_or(&samples[0]));
+    let mut extra = String::new();
+    if let Ok(core) = fs::metadata("/usr/bin/homestead-core") {
+        extra = format!(",\"manager_bytes\":{}", core.len());
+        for (property, key) in [
+            ("CPUUsageNSec", "first_boot_cpu_ns"),
+            ("MemoryPeak", "first_boot_peak_bytes"),
+        ] {
+            let field = query(
+                "systemctl",
+                &["show", "homestead-core.service", "-p", property, "--value"],
+            );
+            if let Ok(value) = field.trim().parse::<u64>() {
+                if value > 0 && value != u64::MAX {
+                    extra.push_str(&format!(",\"{key}\":{value}"));
+                }
+            }
+        }
+    }
+    println!("HOMESTEAD_BENCH {{\"native\":{},\"collector_bytes\":{},\"multi_user_us\":{},\"idle_used_kib\":{},\"idle_busy_pct\":{:.4},\"root_used_kib\":{},\"default_us\":{:?},\"no_tools_us\":{:?},\"diagnostics_us\":{:?}{}}}",
+             is_native, bytes, boot, used, busy, disk_kib, samples[0], samples[1], samples.last().filter(|_| is_native).unwrap_or(&samples[0]), extra);
 }
 
 fn main() {

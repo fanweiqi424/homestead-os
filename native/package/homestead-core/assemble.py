@@ -5,16 +5,17 @@ import shutil
 import sys
 import tempfile
 
-from bundle import generate_key, package, public_key
+from bundle import package
+import trust
 
 
-def assemble(target, build, release, host):
+def assemble(target, build, release, trust_dir):
     base = target / "usr/share/homestead"
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as scratch:
-        key = Path(scratch) / "release.key"
-        generate_key(key)
-        (base / "release.pub").write_bytes(public_key(key))
+        key, keys = trust.load(trust_dir)
+        (base / "release.pub").write_bytes(keys[key.stem])
+        (base / "release-history.pub").write_bytes(b"".join(keys[k] for k in sorted(keys) if k != key.stem))
         catalogue = base / "catalogue"
         if catalogue.exists():
             # Only the project-owned generated base catalogue, never owner state.
