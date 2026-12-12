@@ -13,7 +13,8 @@ def command(args, timeout=30):
 def inventory_shape(value):
     states = {"ok", "absent", "unsupported", "permission_denied", "unknown", "error"}
     if isinstance(value, dict):
-        if "status" in value and (value["status"] not in states or not {"data", "source"} <= value.keys()):
+        if "status" in value and (value["status"] not in states or not {"data", "source"} <= value.keys()
+                                  or (value["status"] == "ok" and value["data"] is None)):
             return False
         if any(k.lower() in {"serial", "serial number", "uuid", "wwn", "mac", "hostname", "mountpoint"} for k in value):
             return False
@@ -24,6 +25,10 @@ def inventory_shape(value):
 
 
 def hardware_checks(checks):
+    checks["hardware_native_elf"] = Path("/usr/bin/homestead-hardware").open("rb").read(4) == b"\x7fELF"
+    legacy = Path("/usr/lib/homestead")
+    checks["hardware_no_legacy_python"] = (not (legacy / "hardware.py").exists()
+                                            and not list(legacy.glob("__pycache__/hardware.*.pyc")))
     started = time.monotonic()
     root = command(["homestead-hardware", "--compact"], timeout=90)
     elapsed = time.monotonic() - started
@@ -31,25 +36,40 @@ def hardware_checks(checks):
     if root.returncode:
         return {"root_returncode": root.returncode}
     inventory = json.loads(root.stdout)
-    checks["hardware_schema"] = inventory.get("schema_version") == "1.0" and inventory_shape(inventory)
+    print("HOMESTEAD_INVENTORY " + root.stdout.strip(), flush=True)
+    checks["hardware_schema"] = inventory.get("schema_version") == "1.1" and inventory_shape(inventory)
     checks["hardware_cpu_count"] = inventory["cpu"]["data"]["logical_cpus"] == 4
     checks["hardware_memory_capacity"] = 3 * 2**30 < inventory["memory"]["data"]["usable_bytes"] <= 4 * 2**30
     checks["hardware_pci"] = inventory["pci"]["status"] == "ok" and bool(inventory["pci"]["data"])
-    checks["hardware_storage"] = any(row.get("name") == "vda" and row.get("size") == 4 * 2**30 for row in inventory["storage"]["data"])
+    checks["hardware_storage"] = any(row.get("name") == "vda" and row.get("size_bytes", {}).get("status") == "ok" and row["size_bytes"]["data"] == 4 * 2**30 for row in inventory["storage"]["data"])
     # Linux may expose software tunnel devices even with QEMU '-nic none'.
     checks["hardware_offline_network"] = (
         not any((row["class"]["data"] or "").startswith("0x02") for row in inventory["pci"]["data"])
         and all(row["driver"]["status"] == "absent" for row in inventory["network"]["data"]))
     checks["hardware_virtual_machine"] = inventory["virtualization"]["status"] == "ok"
-    checks["hardware_runtime_tools"] = all(inventory["tools"][name]["status"] == "ok" for name in
+    checks["hardware_tool_availability"] = all(inventory["tools"][name]["status"] == "ok" and inventory["tools"][name]["data"]["probe"] == "availability_only" for name in
                                            ("lscpu", "lsblk", "findmnt", "lspci", "numactl", "lstopo-no-graphics", "ip"))
+    diagnostics = command(["homestead-hardware", "--compact", "--diagnostics"], timeout=90)
+    detail = json.loads(diagnostics.stdout)
+    print("HOMESTEAD_INVENTORY " + diagnostics.stdout.strip(), flush=True)
+    checks["hardware_diagnostics"] = (
+        diagnostics.returncode == 0 and inventory_shape(detail)
+        and all(detail["tools"][name]["status"] == "ok" and
+                detail["tools"][name]["data"]["probe"] == "read_only_query"
+                for name in ("lscpu", "lsblk", "findmnt", "lspci", "numactl", "lstopo-no-graphics", "ip")))
+    checks["hardware_storage_metadata"] = any(
+        row["name"] == "vda" and row.get("type") == "disk" and row.get("fstype") == "ext4"
+        and row["size"] == 4 * 2**30 and row.get("ro") is False for row in detail["storage"]["data"])
+    checks["hardware_vm_diagnostic"] = (detail["virtualization"]["source"] == "systemd-detect-virt --vm"
+                                        and detail["virtualization"]["data"] in {"qemu", "kvm"})
     started = time.monotonic()
     unprivileged = command(["su", "-s", "/bin/sh", "nobody", "-c", "homestead-hardware --compact"], timeout=90)
     unprivileged_seconds = time.monotonic() - started
     checks["hardware_unprivileged_exit"] = unprivileged.returncode == 0
     if unprivileged.returncode == 0:
         user = json.loads(unprivileged.stdout)
-        checks["hardware_unprivileged_shape"] = inventory_shape(user) and user.get("schema_version") == "1.0"
+        print("HOMESTEAD_INVENTORY " + unprivileged.stdout.strip(), flush=True)
+        checks["hardware_unprivileged_shape"] = inventory_shape(user) and user.get("schema_version") == "1.1"
         checks["hardware_unprivileged_cpu"] = user["cpu"]["data"]["logical_cpus"] == 4
         checks["hardware_unprivileged_memory"] = user["memory"]["data"]["usable_bytes"] == inventory["memory"]["data"]["usable_bytes"]
         denied = sorted(name for name, value in user["tools"].items() if value["status"] == "permission_denied")
@@ -62,7 +82,7 @@ def hardware_checks(checks):
             "pci_devices": len(inventory["pci"]["data"]),
             "network_interfaces": [{"name": row["name"], "type": row["type"]["data"]} for row in inventory["network"]["data"]],
             "vm_type": inventory["virtualization"]["data"],
-            "unprivileged_denied_tools": denied, "tools": inventory["tools"]}
+            "unprivileged_denied_tools": denied, "tools": detail["tools"]}
 
 
 def main():

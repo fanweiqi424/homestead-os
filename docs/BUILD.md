@@ -1,6 +1,6 @@
 # Repeating the development build
 
-Requirements: Python 3.11 or newer on the host, Docker access to the existing
+Use Python 3.11 or newer on the host, host jsonschema for full validation, Docker access to the existing
 `homestead-builder` container and QEMU/qemu-img for VM tests. Container operations
 run as `builder`, never root. The existing container/volume are reused. No host
 packages, Docker settings, checkpoints or original `/workspace/homestead_*`
@@ -10,11 +10,13 @@ From the repository root:
 
 ```sh
 python3 scripts/homestead.py test
+python3 scripts/homestead.py native-test
 python3 scripts/homestead.py doctor
 python3 scripts/homestead.py bootstrap
 python3 scripts/homestead.py sync
 python3 scripts/homestead.py build
 python3 scripts/homestead.py smoke
+python3 scripts/homestead.py benchmark --runs 3
 ```
 
 `bootstrap` verifies the cached, pinned Buildroot archive and every original
@@ -39,7 +41,7 @@ explicit portable fallback. `smoke --timeout 600 --accel tcg` allows slower host
 Use `smoke --revision SHA256` to test the last built staged revision after local
 inputs have changed. The digest must match the recorded successful build.
 
-Sync sends only the defconfig, kernel fragment, overlay, recipe and required
+Sync sends only the defconfig, kernel fragment, overlay, native packages, recipe and required
 builder/test scripts. A deterministic tar SHA256 identifies the input revision.
 Inputs are staged under `/workspace/homestead-dev/revisions/`; original live
 inputs are untouched. Build scripts reject credential file names, links and
@@ -73,10 +75,26 @@ one passing JSON result, QEMU exit zero and a kernel power-down marker.
 
 Raw serial output is kept in memory and not published, since boot output may
 contain identifiers. Only the sanitized report is saved. Keep artifacts local;
-they inherit local authentication from the existing build. No deletion policy is
-automatic. Reserve space and archive/delete only development artifacts with
-owner approval. Do not modify the recovery checkpoints.
+they inherit local authentication from the existing build. After all boots pass, the workflow removes the exported kernel and disk and
+the matching builder-side test copy. It retains only reports on the host.
+The cleanup validates the run ID, revision and directory contents. Failed
+tests retain their disposable copies for diagnosis. Recovery checkpoints
+are outside the workflow.
 
 This is a repeatable recipe and verified incremental workflow, not yet a claim
 that independent clean builds produce byte-identical images. That requires
 two isolated clean builds and comparison, including filesystem metadata.
+
+## Native validation
+
+Use `native-test` on this Mac to run the Rust/C++ fixtures with the cached
+Buildroot compiler and a temporary Linux working tree. It requires the native
+tests, exercises the C++ parser under ASan and UBSan, and sends a synthetic
+inventory to host jsonschema. `fmt` uses the cached vendor rustfmt. Neither
+installs a compiler on the Mac. The local `test` command can skip the native
+suite when rustc is unavailable and cannot substitute for `native-test`.
+
+A smoke pass requires the exact expected checks, schema validation of all
+three VM inventories on the host, and clean poweroff. `benchmark` injects a
+standalone Rust measurement program into a different disposable image.
+See [native migration](NATIVE-MIGRATION.md) for methodology and results.

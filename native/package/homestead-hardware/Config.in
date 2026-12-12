@@ -1,0 +1,7 @@
+config BR2_PACKAGE_HOMESTEAD_HARDWARE
+	bool "homestead-hardware"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Read-only native hardware discovery. Rust standard library and a
+	  bounded C++ SMBIOS parser; no Python runtime or third-party crates.

@@ -65,7 +65,7 @@ def unpack_inputs(data, destination):
         for m in members:
             p = PurePosixPath(m.name)
             allowed = (m.name == "homestead_defconfig" or
-                       p.parts[0] in {"homestead-overlay", "homestead-kernel", "build", "scripts"})
+                       p.parts[0] in {"homestead-overlay", "homestead-kernel", "build", "scripts", "native"})
             if (not m.isfile() or p.is_absolute() or ".." in p.parts or
                     any(x in FORBIDDEN for x in p.parts) or not allowed or
                     m.name in seen or m.size > 2**20):
@@ -145,11 +145,33 @@ def run_logged(args, cwd, log, env=None):
         raise RuntimeError(f"Build step failed ({result.returncode}); inspect the private builder log locally")
 
 
+def release_image(state, run_id, revision):
+    if not re.fullmatch(r"[a-f0-9]{64}", revision or ""):
+        raise ValueError("Invalid input revision")
+    if (state / "test-images").is_symlink():
+        raise ValueError("Unexpected disposable root")
+    if not re.fullmatch(r"[0-9]{16,20}", run_id or ""):
+        raise ValueError("Invalid disposable run ID")
+    run = state / "test-images" / run_id
+    if (run.is_symlink() or (run / "revision").is_symlink()
+            or (run / "revision").read_text() != revision):
+        raise ValueError("Unknown disposable image")
+    # Only this workflow's named disposable files, never a build or recovery image.
+    names = ("rootfs.ext2", "bzImage", "guest.rs", "benchmark", "homestead-smoke.service",
+             "homestead-smoke.timer", "debugfs.commands", "prepare.log", "revision")
+    if any(p.name not in names or p.is_symlink() or not p.is_file() for p in run.iterdir()):
+        raise ValueError("Unexpected files in disposable run")
+    for name in names:
+        (run / name).unlink(missing_ok=True)
+    run.rmdir()
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "test-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "test-image", "bench-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
     parser.add_argument("--revision")
+    parser.add_argument("--run")
     parser.add_argument("--recipe", required=True)
     args = parser.parse_args()
     if os.getuid() == 0:
@@ -170,6 +192,12 @@ def main():
         return
     os.umask(0o077)
     state.mkdir(mode=0o700, exist_ok=True)
+    # A complete exported snapshot has no shared build state. A subsequent
+    # build can hold build.lock while this VM is finishing its last boot.
+    if args.action == "release-image":
+        release_image(state, args.run, args.revision)
+        print(json.dumps({"released": True}))
+        return
     with open(state / "build.lock", "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -223,8 +251,11 @@ def main():
             log = state / f"build-{time.time_ns()}.log"
             env = dict(os.environ, SOURCE_DATE_EPOCH=str(recipe["source_date_epoch"]), TZ="UTC", LC_ALL="C")
             try:
-                run_logged(["make", f"BR2_DEFCONFIG={local}", "defconfig"], source, log, env)
+                external = f"BR2_EXTERNAL={stage}/native"
+                run_logged(["make", external, f"BR2_DEFCONFIG={local}", "defconfig"], source, log, env)
                 configured = config_values(config.read_text())
+                if configured.get("BR2_PACKAGE_HOMESTEAD_HARDWARE") != "y":
+                    raise RuntimeError("Native hardware package not selected; check Rust and toolchain support")
                 previous = config_values(original)
                 for key in AUTH_KEYS:
                     if key in previous and configured.get(key, "n") != previous[key]:
@@ -235,15 +266,36 @@ def main():
                 raise
             # Cached dependencies only. Missing source archives must fail, not download.
             no_download = [f"BR2_{x}=/bin/false" for x in ("WGET", "GIT", "SVN", "HG", "BZR", "CVS", "SCP")]
-            run_logged(["make", f"-j{recipe['jobs']}", *no_download], source, log, env)
+            # Local package input may change without a version bump. Rebuild only it.
+            run_logged(["make", external, "homestead-hardware-dirclean"], source, log, env)
+            run_logged(["make", external, f"-j{recipe['jobs']}", *no_download, "homestead-hardware"], source, log, env)
+            target = source / "output/target"
+            native = target / "usr/bin/homestead-hardware"
+            with native.open("rb") as binary:
+                header = binary.read(20)
+            if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
+                raise RuntimeError("Native collector must be a little-endian x86-64 ELF")
+            dynamic = subprocess.check_output(["readelf", "-d", native], text=True)
+            if "libpython" in dynamic.lower():
+                raise RuntimeError("Unexpected Python linkage in native collector")
+            # Buildroot overlays do not remove stale files automatically. Remove
+            # only the retired, project-owned collector; never touch checkpoints.
+            legacy = target / "usr/lib/homestead/hardware.py"
+            legacy.unlink(missing_ok=True)
+            cache = legacy.parent / "__pycache__"
+            if cache.is_dir() and not cache.is_symlink():
+                for stale in cache.glob("hardware.*.pyc"):
+                    stale.unlink()
+            run_logged(["make", external, f"-j{recipe['jobs']}", *no_download], source, log, env)
             images = source / "output/images"
             result = {"revision": args.revision, "build": "passed", "jobs": recipe["jobs"],
                       "authentication_preserved": True,
+                      "collector_libraries": re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dynamic),
                       "images": {n: digest(images / n) for n in ("bzImage", "rootfs.ext2")}}
             (state / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result))
             return
-        if args.action == "test-image":
+        if args.action in {"test-image", "bench-image"}:
             record = json.loads((state / "last-build.json").read_text())
             if record["revision"] != args.revision:
                 raise ValueError("Build the current inputs before testing")
@@ -252,14 +304,26 @@ def main():
                 raise ValueError("Built images changed since recorded build")
             run = state / "test-images" / str(time.time_ns())
             run.mkdir(parents=True)
+            (run / "revision").write_text(args.revision)
+            guest = stage / "scripts/guest_smoke.py"
+            destination = "/usr/lib/homestead-smoke.py"
+            execute = "/usr/bin/python3 " + destination
+            if args.action == "bench-image":
+                code = run / "guest.rs"
+                code.write_bytes(sys.stdin.buffer.read(2**20))
+                guest = run / "benchmark"
+                tools = source / "output/host/bin"
+                run_logged([tools / "rustc", "--edition=2021", "-O", "-C", "strip=symbols",
+                            "-C", f"linker={tools}/x86_64-homestead-linux-gnu-gcc", code, "-o", guest],
+                           source, run / "prepare.log")
+                destination = execute = "/usr/lib/homestead-benchmark"
             for name in ("bzImage", "rootfs.ext2"):
                 subprocess.run(["cp", "--sparse=always", str(images / name), str(run / name)], check=True)
-            guest = stage / "scripts/guest_smoke.py"
             service = run / "homestead-smoke.service"
-            service.write_text("[Unit]\nDescription=Disposable Homestead smoke test\nAfter=multi-user.target\nConditionKernelCommandLine=homestead.test=1\n[Service]\nType=oneshot\nExecStart=/usr/bin/python3 /usr/lib/homestead-smoke.py\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n")
+            service.write_text(f"[Unit]\nDescription=Disposable Homestead test\nAfter=multi-user.target\nConditionKernelCommandLine=homestead.test=1\n[Service]\nType=oneshot\nExecStart={execute}\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n")
             timer = run / "homestead-smoke.timer"
             timer.write_text("[Unit]\nDescription=Disposable smoke test timer\n[Timer]\nOnBootSec=12s\n[Install]\nWantedBy=timers.target\n")
-            commands = [f"write {guest} /usr/lib/homestead-smoke.py",
+            commands = [f"write {guest} {destination}",
                         f"write {service} /etc/systemd/system/homestead-smoke.service",
                         f"write {timer} /etc/systemd/system/homestead-smoke.timer",
                         "symlink /etc/systemd/system/timers.target.wants/homestead-smoke.timer ../homestead-smoke.timer"]
@@ -267,7 +331,7 @@ def main():
             command_file.write_text("\n".join(commands) + "\n")
             run_logged(["debugfs", "-w", "-f", str(command_file), str(run / "rootfs.ext2")], source, run / "prepare.log")
             # debugfs may report command errors with exit code zero; verify contents.
-            for target, expected in (("/usr/lib/homestead-smoke.py", guest),
+            for target, expected in ((destination, guest),
                                      ("/etc/systemd/system/homestead-smoke.service", service),
                                      ("/etc/systemd/system/homestead-smoke.timer", timer)):
                 r = subprocess.run(["debugfs", "-R", "cat " + target, str(run / "rootfs.ext2")], capture_output=True)

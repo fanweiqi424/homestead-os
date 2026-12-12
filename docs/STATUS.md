@@ -1,6 +1,36 @@
-# Phase 2 evidence and resumable plan
+# Homestead OS evidence and resumable plan
 
-See [`../DEVELOPMENT_STATUS.md`](../DEVELOPMENT_STATUS.md) for the current checklist.
+The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
+
+## Native migration on dev/native-rewrite, 2026-12-12
+
+The supplied patch was compiled using the existing builder. No host packages
+were installed. The owner supplied the baseline integrity, compiler version
+and checkpoint verification. The development branch was based on `b94f437`.
+`git ls-remote --heads origin refs/heads/dev/native-rewrite refs/heads/dev/phase2-build-discovery`
+confirmed the prior development tip and no conflicting native branch.
+
+- `python3 scripts/homestead.py native-test --docker-context desktop-linux`
+  passed 30 unittest cases, the Rust diagnostic projection test, the C++17
+  parser with ASan/UBSan and the populated fixture against the 1.1 schema.
+  `python3 -m unittest discover -s tests -p test_workflow.py -q` passed 13
+  host cases. Both schema documents passed Draft 2020-12 meta-validation.
+- The incremental engineering build completed with eight jobs and preserved
+  authentication. The collector is an x86-64 PIE with immediate binding and
+  no Python linkage. See the [commands and benchmark](NATIVE-MIGRATION.md).
+- Offline HVF smoke passed all 34 checks, including the original 31, the
+  diagnostic probes, detailed vda metadata and VM evidence. Host jsonschema
+  accepted root, diagnostic and unprivileged output. The guest showed four
+  CPUs, six PCI devices, a 4 GiB ext4 virtio disk, no PCI NIC, zero failed
+  services, functional PostgreSQL, imports and numerical solve. USB and
+  sensors remained unknown. The 66.58 s VM lifetime includes shutdown.
+- The final Python benchmark cleanup encountered the next build's lock.
+  Cleanup now validates the private run ID, revision and exact file set
+  independently of the build lock. The Python test copies were released,
+  and smoke cleanup completed automatically. The two original checkpoint
+  directories were untouched.
+
+## Historical Phase 2 evidence
 
 ## Inspection, 2026-12-11
 

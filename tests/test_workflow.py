@@ -51,6 +51,7 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             builder.unpack_inputs(data, Path(tmp))
             self.assertEqual((Path(tmp) / "homestead_defconfig").read_bytes(), (ROOT / "homestead_defconfig").read_bytes())
+            self.assertTrue((Path(tmp) / "native/package/homestead-hardware/src/main.rs").is_file())
             self.assertFalse((Path(tmp) / "AGENTS.md").exists())
             self.assertFalse((Path(tmp) / ".git").exists())
 
@@ -70,10 +71,10 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_smoke_requires_success_and_clean_shutdown(self):
-        good = 'HOMESTEAD_SMOKE {"passed": true}\nreboot: Power down\n'
+        good = 'HOMESTEAD_SMOKE ' + json.dumps({'schema_version': 1, 'passed': True, 'checks': dict.fromkeys(host.EXPECTED_SMOKE_CHECKS, True)}) + '\nreboot: Power down\n'
         self.assertTrue(host.parse_smoke(good, 0)["passed"])
         self.assertTrue(host.parse_smoke("\x1b[0m[  OK  ] " + good, 0)["passed"])
-        for output, code in ((good, 1), (good.replace("Power down", "reboot"), 0),
+        for output, code in (('HOMESTEAD_SMOKE {"passed": true}\nPower down', 0), (good, 1), (good.replace("Power down", "reboot"), 0),
                              (good.replace("true", "false"), 0), (good + good, 0), ("", 0)):
             with self.assertRaises(RuntimeError):
                 host.parse_smoke(output, code)
@@ -83,6 +84,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(args[args.index("-nic") + 1], "none")
         self.assertIn("snapshot=on", args[args.index("-drive") + 1])
         self.assertEqual(args[args.index("-cpu") + 1], "max")
+
+    def test_benchmark_requires_complete_positive_samples(self):
+        data = dict(native=True, collector_bytes=100, multi_user_us=123, idle_used_kib=456,
+                    root_used_kib=999, idle_busy_pct=0.0, default_us=[17]*11, no_tools_us=[7]*11,
+                    diagnostics_us=[25]*11)
+        def result(fields):
+            return "HOMESTEAD_BENCH " + json.dumps(fields) + "\nPower down"
+        self.assertEqual(host.parse_benchmark(result(data), 0), data)
+        for update in [dict(idle_busy_pct=101), dict(default_us=[10]), dict(native=1),
+                       dict(root_used_kib=-1), dict(no_tools_us=[False]*11)]:
+            with self.assertRaises(RuntimeError):
+                host.parse_benchmark(result(data | update), 0)
+        for output in [result(data)*2, result(data).replace("Power down", "")]:
+            with self.assertRaises(RuntimeError):
+                host.parse_benchmark(output, 0)
 
     def test_sparse_export_preserves_data_length_and_checksum(self):
         data = b"kernel" + bytes(2 * 1024 * 1024) + b"filesystem" + bytes(1024 * 1024)
@@ -96,6 +112,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(host.docker_command(SimpleNamespace(docker_context="desktop-linux")),
                          ["docker", "--context", "desktop-linux"])
         self.assertEqual(host.docker_command(SimpleNamespace(docker_context=None)), ["docker"])
+
+    def test_disposable_release_is_bound_to_run_and_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            run = state / "test-images" / "1234567890123456789"
+            run.mkdir(parents=True)
+            (run / "revision").write_text("b" * 64)
+            (run / "rootfs.ext2").touch()
+            for name, digest in [(run.name, "a" * 64), ("../", "b" * 64)]:
+                with self.assertRaises(ValueError):
+                    builder.release_image(state, name, digest)
+            (run / "unexpected").touch()
+            with self.assertRaises(ValueError):
+                builder.release_image(state, run.name, "b" * 64)
+            self.assertTrue((run / "rootfs.ext2").exists())
+            (run / "unexpected").unlink()
+            builder.release_image(state, run.name, "b" * 64)
+            self.assertFalse(run.exists())
 
     def source_archive(self, root, entries):
         archive = root / "source.tar"

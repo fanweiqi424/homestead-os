@@ -1,5 +1,24 @@
 # Homestead OS development status
 
+Updated 2026-12-12 on `dev/native-rewrite`. The owner authorized incremental commits
+and pushes to this development branch. Keep `main` and the recovery resources intact.
+
+## Active milestones
+
+1. Native migration. Buildroot cross-compile, all 30 tests, Rust diagnostic
+   projection, ASan/UBSan, 34 QEMU checks and three full VM inventory schema
+   validations passed. See [migration evidence](docs/NATIVE-MIGRATION.md).
+2. Core infrastructure. Catalogue, capability registry, resolution, transactions,
+   hardware profiles and provisioning, first boot, development tools, service
+   and configuration management, and recovery follow native validation.
+3. Consolidation. Build and measure an isolated Python-free Core, keeping
+   scientific software separately available and preserving the builder.
+
+The reserved future Covenant authorization boundary belongs in Core. No USB
+presence check grants access. No Pilot execution is enabled in this milestone.
+
+## Historical Python milestone
+
 Updated: 2026-12-11. Branch: `dev/phase2-build-discovery`.
 
 ## Current objective
@@ -66,22 +85,3 @@ there is no pending or stalled process to poll.
   was tested after the passing VM run; target code and images did not change.
 - Bit-identical clean rebuilds, physical hardware and production security remain unvalidated.
 - Both files in each recovery checkpoint passed SHA256 revalidation; untouched.
-
-## Resume and next objective
-
-Use `git status --short --branch` and `git log -2 --oneline`; the original
-user-owned `AGENTS.md` remains untracked and unchanged. Do not publish or merge.
-The latest passing VM report is
-`.artifacts/vm-1796978828555762000/report.json` (private, ignored).
-The generated image corresponds to the revision above; later changes affect
-only bootstrap extraction, host tests and documentation.
-
-Next bounded implementation objective: the component-manager catalogue and
-shared capability-registry contracts, consuming inventory schema v1. Start with
-pinned/signed manifest verification and dependency-resolution fixture tests;
-keep installation/activation/rollback as subsequent validated increments.
-
-Run `python3 scripts/homestead.py test` for local checks. On the next target
-change, run `python3 scripts/homestead.py build --docker-context desktop-linux`,
-then `python3 scripts/homestead.py smoke --docker-context desktop-linux` once.
-Existing successful builds do not need repeated polling or rebuilding.

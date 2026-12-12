@@ -1,0 +1,1941 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://homestead.invalid/schemas/hardware-inventory-v1.1.json",
+  "title": "Homestead native hardware inventory 1.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "collector",
+    "privacy",
+    "tools",
+    "cpu",
+    "numa",
+    "memory",
+    "pci",
+    "accelerators",
+    "storage",
+    "filesystems",
+    "network",
+    "board",
+    "thermal",
+    "modules",
+    "firmware",
+    "virtualization",
+    "security"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.1"
+    },
+    "collector": {
+      "const": "homestead-hardware"
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "persistent_identifiers",
+        "raw_tool_output"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "persistent_identifiers": {
+          "const": "excluded"
+        },
+        "raw_tool_output": {
+          "const": "excluded"
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "required": [
+        "lscpu",
+        "lsblk",
+        "findmnt",
+        "lspci",
+        "lsusb",
+        "dmidecode",
+        "numactl",
+        "lstopo-no-graphics",
+        "sensors",
+        "ip",
+        "systemd-detect-virt",
+        "smartctl",
+        "nvme",
+        "udevadm",
+        "lshw"
+      ],
+      "additionalProperties": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/observation"
+          },
+          {
+            "properties": {
+              "data": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "path",
+                      "probe"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "probe": {
+                        "enum": [
+                          "availability_only",
+                          "read_only_query",
+                          "version"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "cpu": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "logical_cpus",
+                    "online",
+                    "socket_count",
+                    "core_count",
+                    "topology",
+                    "models",
+                    "flags_status",
+                    "flags_common",
+                    "flags_any",
+                    "isa"
+                  ],
+                  "properties": {
+                    "logical_cpus": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "online": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "socket_count": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "core_count": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "topology": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "logical_cpu",
+                          "socket",
+                          "core",
+                          "thread_siblings"
+                        ],
+                        "properties": {
+                          "logical_cpu": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "socket": {
+                            "allOf": [
+                              {
+                                "$ref": "#/$defs/observation"
+                              },
+                              {
+                                "properties": {
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "core": {
+                            "allOf": [
+                              {
+                                "$ref": "#/$defs/observation"
+                              },
+                              {
+                                "properties": {
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "thread_siblings": {
+                            "allOf": [
+                              {
+                                "$ref": "#/$defs/observation"
+                              },
+                              {
+                                "properties": {
+                                  "data": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "flags_status": {
+                      "enum": [
+                        "ok",
+                        "unknown"
+                      ]
+                    },
+                    "flags_common": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "flags_any": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "isa": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "numa": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "node",
+                      "cpus",
+                      "distance",
+                      "memory_bytes"
+                    ],
+                    "properties": {
+                      "node": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cpus": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "distance": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "memory_bytes": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "memory": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "usable_bytes",
+                    "ecc_reported",
+                    "dimms",
+                    "edac_controllers"
+                  ],
+                  "properties": {
+                    "usable_bytes": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "ecc_reported": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "dimms": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "Size",
+                                      "Type",
+                                      "Speed",
+                                      "Configured Memory Speed",
+                                      "Total Width",
+                                      "Data Width"
+                                    ],
+                                    "properties": {
+                                      "Size": {
+                                        "type": "string"
+                                      },
+                                      "Type": {
+                                        "type": "string"
+                                      },
+                                      "Speed": {
+                                        "type": "string"
+                                      },
+                                      "Configured Memory Speed": {
+                                        "type": "string"
+                                      },
+                                      "Total Width": {
+                                        "type": "string"
+                                      },
+                                      "Data Width": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "edac_controllers": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "pci": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "address",
+                      "driver",
+                      "vendor",
+                      "device",
+                      "class",
+                      "revision",
+                      "numa_node",
+                      "current_link_speed",
+                      "current_link_width",
+                      "max_link_speed",
+                      "max_link_width"
+                    ],
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "driver": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "vendor": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "device": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "class": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "revision": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "numa_node": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "current_link_speed": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "current_link_width": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "max_link_speed": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "max_link_width": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "accelerators": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "address",
+                      "driver",
+                      "vendor",
+                      "device",
+                      "class",
+                      "revision",
+                      "numa_node",
+                      "current_link_speed",
+                      "current_link_width",
+                      "max_link_speed",
+                      "max_link_width"
+                    ],
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "driver": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "vendor": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "device": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "class": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "revision": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "numa_node": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "current_link_speed": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "current_link_width": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "max_link_speed": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "max_link_width": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "storage": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/block"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "filesystems": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "mounted_types"
+                  ],
+                  "properties": {
+                    "mounted_types": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "network": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "ifindex",
+                      "driver",
+                      "operstate",
+                      "mtu",
+                      "speed_mbps",
+                      "type"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "ifindex": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "driver": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "operstate": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "mtu": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "speed_mbps": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "type": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "board": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "sys_vendor",
+                    "product_name",
+                    "board_vendor",
+                    "board_name",
+                    "bios_vendor",
+                    "bios_version"
+                  ],
+                  "properties": {
+                    "sys_vendor": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "product_name": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "board_vendor": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "board_name": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "bios_vendor": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "bios_version": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "thermal": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "sensor",
+                      "driver",
+                      "millidegrees_celsius"
+                    ],
+                    "properties": {
+                      "sensor": {
+                        "type": "string"
+                      },
+                      "driver": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "millidegrees_celsius": {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/observation"
+                          },
+                          {
+                            "properties": {
+                              "data": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "modules": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "firmware": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "virtualization": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "security": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/observation"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "unprivileged_bpf_disabled",
+                    "lockdown",
+                    "iommu_groups",
+                    "tpm_devices",
+                    "secure_boot",
+                    "cpu_vulnerabilities"
+                  ],
+                  "properties": {
+                    "unprivileged_bpf_disabled": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "lockdown": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "iommu_groups": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "tpm_devices": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "secure_boot": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "cpu_vulnerabilities": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/observation"
+                        },
+                        {
+                          "properties": {
+                            "data": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "allOf": [
+                                      {
+                                        "$ref": "#/$defs/observation"
+                                      },
+                                      {
+                                        "properties": {
+                                          "data": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "observation": {
+      "type": "object",
+      "required": [
+        "status",
+        "data",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "absent",
+            "unsupported",
+            "permission_denied",
+            "unknown",
+            "error"
+          ]
+        },
+        "data": {},
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ok"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "block": {
+      "type": "object",
+      "required": [
+        "name",
+        "size",
+        "size_bytes",
+        "read_only",
+        "rotational"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "size_bytes": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/observation"
+            },
+            {
+              "properties": {
+                "data": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "read_only": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/observation"
+            },
+            {
+              "properties": {
+                "data": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "rotational": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/observation"
+            },
+            {
+              "properties": {
+                "data": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tran": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fstype": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ro": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "rota": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

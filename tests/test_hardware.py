@@ -1,19 +1,53 @@
-import errno
-import importlib.util
+"""Native runtime fixture tests. Python is host-side test tooling only."""
 import json
+import os
 from pathlib import Path
-import sys
+import shutil
+import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
-
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = importlib.util.spec_from_file_location("hardware", ROOT / "homestead-overlay/usr/lib/homestead/hardware.py")
-hw = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(hw)
+SRC = ROOT / "native/package/homestead-hardware/src"
 
+class SmbiosTests(unittest.TestCase):
+    def test_cpp_parser(self):
+        cxx = shutil.which("c++")
+        if not cxx:
+            self.skipTest("C++ compiler unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "smbios-test"
+            subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(SRC), str(SRC/"smbios.cpp"), str(ROOT/"tests/smbios_test.cpp"), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True, timeout=15)
 
 class InventoryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        supplied = os.environ.get("HOMESTEAD_NATIVE_BINARY")
+        if supplied:
+            cls.binary = Path(supplied).resolve()
+            if not cls.binary.is_file():
+                raise RuntimeError("HOMESTEAD_NATIVE_BINARY missing")
+            return
+        rust, cxx, ar = (shutil.which(x) for x in ("rustc", "c++", "ar"))
+        if not all((rust,cxx,ar)):
+            if os.environ.get("HOMESTEAD_NATIVE_REQUIRED") == "1":
+                raise RuntimeError("Rust/C++ toolchain required for native migration acceptance")
+            raise unittest.SkipTest("Rust/C++ toolchain unavailable; native collector not validated")
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        subprocess.run([cxx,"-std=c++17","-O2","-fno-exceptions","-fno-rtti","-c",str(SRC/"smbios.cpp"),"-o",str(d/"smbios.o")],check=True)
+        subprocess.run([ar,"rcs",str(d/"libhs_smbios.a"),str(d/"smbios.o")],check=True)
+        cls.binary = d/"homestead-hardware"
+        build = [rust, "--edition=2021", "-Dwarnings", "-L", f"native={d}", "-l",
+                 "static=hs_smbios", str(SRC / "main.rs")]
+        subprocess.run(build + ["--test", "-o", str(d / "unit")], check=True)
+        subprocess.run([str(d / "unit")], check=True, timeout=15)
+        subprocess.run(build + ["-C", "opt-level=s", "-o", str(cls.binary)], check=True)
+
+    def collect(self):
+        return json.loads(subprocess.check_output([str(self.binary), "--root", str(self.root), "--compact"], timeout=15))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -56,8 +90,8 @@ class InventoryTests(unittest.TestCase):
 
     def test_fixture_topology_units_and_redaction(self):
         self.fixture()
-        data = hw.Inventory(self.root).collect()
-        self.assertEqual(data["schema_version"], "1.0")
+        data = self.collect()
+        self.assertEqual(data["schema_version"], "1.1")
         cpu = data["cpu"]["data"]
         self.assertEqual((cpu["logical_cpus"], cpu["socket_count"], cpu["core_count"]), (2, 1, 1))
         self.assertEqual(cpu["flags_common"], ["aes", "sse2"])
@@ -73,127 +107,139 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("aa:bb:cc:dd:ee:ff", serialized)
 
     def test_empty_fixture_never_runs_host_tools(self):
-        def forbidden(name):
-            self.fail("Fixture used a host tool")
-        data = hw.Inventory(self.root, runner=forbidden).collect()
+        data = self.collect()
         self.assertEqual(data["cpu"]["status"], "absent")
-        self.assertEqual(data["tools"]["lscpu"]["reason"], "disabled")
+        self.assertTrue(all(x["status"]=="unsupported" for x in data["tools"].values()))
+        result = subprocess.check_output([self.binary, "--root", self.root, "--diagnostics"], timeout=5)
+        self.assertEqual(data, json.loads(result))
 
-    def test_partial_topology_does_not_claim_complete_counts(self):
+    def test_partial_topology(self):
         self.fixture()
         (self.root / "sys/devices/system/cpu/cpu1/topology/core_id").unlink()
-        data = hw.Inventory(self.root).collect()
-        self.assertIsNone(data["cpu"]["data"]["core_count"])
+        self.assertIsNone(self.collect()["cpu"]["data"]["core_count"])
 
-    def test_missing_malformed_permission_and_unsupported_are_distinct(self):
-        inv = hw.Inventory(self.root)
-        self.assertEqual(inv.read("/missing")["status"], "absent")
-        self.put("bad", "not-an-integer")
-        self.assertEqual(inv.read("/bad", True)["status"], "unknown")
-        with patch.object(Path, "open", side_effect=PermissionError(errno.EACCES, "private detail")):
-            self.assertEqual(inv.read("/denied")["status"], "permission_denied")
-        self.assertEqual(hw.io_status(OSError(errno.ENOTSUP, "")), "unsupported")
+    def test_malformed_and_overflow(self):
+        self.put("proc/meminfo", "MemTotal: 9999999999999999999 kB")
+        self.put("sys/class/block/vda/size", "9223372036854775807")
+        data=self.collect()
+        self.assertEqual(data["memory"]["status"],"unknown")
+        self.assertEqual(data["storage"]["data"][0]["size_bytes"]["status"],"unknown")
 
-    def test_fixture_symlink_cannot_read_host(self):
-        (self.root / "escape").symlink_to("/etc/passwd")
-        self.assertEqual(hw.Inventory(self.root).read("/escape")["status"], "permission_denied")
+    def test_fixture_escape(self):
+        (self.root/"proc").mkdir()
+        (self.root/"proc/cpuinfo").symlink_to("/etc/passwd")
+        self.assertEqual(self.collect()["cpu"]["status"],"permission_denied")
 
-    def test_structured_tool_outputs_project_only_allowed_fields(self):
-        inv = hw.Inventory(self.root)
-        inv.tool_results["lsblk"] = hw.result("ok")
-        inv.output["lsblk"] = json.dumps({"blockdevices": [{"name": "vda", "size": 4096,
-                  "serial": "PRIVATE_SERIAL", "uuid": "PRIVATE_UUID", "mountpoint": "/home/PRIVATE",
-                  "children": [{"name": "vda1", "wwn": "PRIVATE_WWN"}]}]})
-        self.assertNotIn("PRIVATE", json.dumps(inv.storage()))
-        inv.output["lsblk"] = "not JSON"
-        self.assertEqual(inv.storage()["status"], "absent")
-        self.assertEqual(inv.tool_results["lsblk"]["reason"], "malformed_output")
-
-    def test_smbios_ecc_is_reported_not_inferred_from_capacity(self):
-        self.fixture()
-        inv = hw.Inventory(self.root)
-        inv.tool_results["dmidecode"] = hw.result("ok")
-        inv.output["dmidecode"] = "Physical Memory Array\n\tError Correction Type: Multi-bit ECC\n\tSerial Number: PRIVATE\n\nMemory Device\n\tSize: 32 GB\n\tType: DDR4\n\tSerial Number: PRIVATE\n"
-        mem = inv.memory()
-        self.assertEqual(mem["data"]["ecc_reported"]["data"], ["Multi-bit ECC"])
-        self.assertEqual(mem["data"]["dimms"]["data"][0]["Size"], "32 GB")
-        self.assertNotIn("PRIVATE", json.dumps(mem))
-
-    def test_schema_envelope_and_nested_observation_states(self):
-        self.fixture()
-        data = hw.Inventory(self.root).collect()
-        schema = json.loads((ROOT / "schemas/hardware-inventory-v1.json").read_text())
-        self.assertEqual(set(schema["required"]), set(data))
-        def walk(value):
-            if isinstance(value, dict):
-                if "status" in value:
-                    self.assertIn(value["status"], hw.STATUSES)
-                    self.assertIn("data", value)
-                    self.assertIn("source", value)
-                for child in value.values():
-                    walk(child)
-            elif isinstance(value, list):
-                for child in value:
-                    walk(child)
-        walk(data)
-
-    def test_tool_timeout_output_bound_and_permission(self):
-        cases = [("import time; time.sleep(5)", "error", "timeout"),
-                 ("print('x'*10000)", "error", "output_limit"),
-                 ("import sys; sys.stderr.write('Permission denied PRIVATE'); sys.exit(1)", "permission_denied", None)]
-        for code, status, reason in cases:
-            with self.subTest(status=status, reason=reason), patch.dict(hw.COMMANDS, {"fixture": ["fixture", "-c", code]}), patch.object(hw.shutil, "which", return_value=sys.executable):
-                report, out = hw.run_tool("fixture", timeout=0.2, limit=1024)
-                self.assertEqual(report["status"], status)
-                self.assertEqual(report.get("reason"), reason)
-                self.assertEqual(out, "")
-                self.assertNotIn("PRIVATE", json.dumps(report))
-
-    def test_missing_tool_is_absent(self):
-        with patch.object(hw.shutil, "which", return_value=None):
-            report, out = hw.run_tool("lscpu")
-        self.assertEqual(report["status"], "absent")
-        self.assertEqual(out, "")
-
-    def test_inventory_is_deterministic_and_does_not_write_fixture(self):
+    def test_deterministic_read_only(self):
         self.fixture()
         def snapshot():
             return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        before = snapshot()
-        first = hw.Inventory(self.root).collect()
-        second = hw.Inventory(self.root).collect()
-        self.assertEqual(first, second)
-        self.assertEqual(before, snapshot())
+        before=snapshot()
+        self.assertEqual(self.collect(), self.collect())
+        self.assertEqual(before,snapshot())
 
-    def test_multiple_ecc_arrays_preserve_mixed_evidence(self):
+    def test_mac_redaction_and_negative_speed(self):
+        self.put("sys/class/net/enxaabbccddeeff/ifindex","2")
+        self.put("sys/class/net/enxaabbccddeeff/speed","-1")
+        data=self.collect()["network"]
+        self.assertNotIn("aabbccddeeff",json.dumps(data))
+        self.assertEqual(data["data"][0]["name"],"interface-2")
+        self.assertEqual(data["data"][0]["speed_mbps"]["status"],"unknown")
+
+    def test_missing_denied_unsupported_and_invalid_are_distinct(self):
+        self.put("proc/meminfo", "MemTotal: NaN kB")
+        (self.root / "proc/modules").mkdir()
+        (self.root / "proc/cpuinfo").symlink_to("/etc/passwd")
+        data = self.collect()
+        self.assertEqual(data["cpu"]["status"], "permission_denied")
+        self.assertEqual(data["numa"]["status"], "absent")
+        self.assertEqual(data["memory"]["status"], "unknown")
+        self.assertEqual(data["modules"]["status"], "unsupported")
+        self.put("proc/cmdline", "ignored")
+        self.put("proc/meminfo", "X" * (1024 * 1024 + 1))
+        self.assertEqual(self.collect()["memory"]["reason"], "output_limit")
+
+    def test_unreadable_numa_and_thermal_keep_permission_state(self):
+        nodes = self.root / "sys/devices/system/node/node0"
+        nodes.mkdir(parents=True)
+        (nodes / "meminfo").symlink_to("/etc/passwd")
+        hwmon = self.root / "sys/class/hwmon"
+        hwmon.mkdir(parents=True)
+        (hwmon / "hwmon0").symlink_to("/etc")
+        data = self.collect()
+        self.assertEqual(data["numa"]["data"][0]["memory_bytes"]["status"], "permission_denied")
+        self.assertEqual(data["thermal"]["status"], "permission_denied")
+
+    def test_secure_boot_validates_variable_and_never_emits_payload(self):
+        efivars = self.root / "sys/firmware/efi/efivars"
+        efivars.mkdir(parents=True)
+        var = efivars / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+        for value in [True, False]:
+            var.write_bytes(b"\x06\0\0\0" + bytes([value]))
+            record = self.collect()["security"]["data"]["secure_boot"]
+            self.assertIs(record["data"], value)
+        var.write_bytes(b"PRIVATE_PAYLOAD")
+        data = self.collect()
+        self.assertEqual(data["security"]["data"]["secure_boot"]["status"], "unknown")
+        self.assertNotIn("PRIVATE_PAYLOAD", json.dumps(data))
+
+    def test_vm_classification_requires_specific_evidence(self):
+        self.put("proc/cpuinfo", "processor: 0\nflags: sse2 hypervisor\n")
+        self.assertEqual(self.collect()["virtualization"]["status"], "unknown")
+        self.put("sys/class/dmi/id/sys_vendor", "QEMU")
+        self.assertEqual(self.collect()["virtualization"]["data"], "qemu")
+
+    def test_unknown_or_mixed_ecc_arrays_retain_evidence(self):
         self.fixture()
-        inv = hw.Inventory(self.root)
-        inv.tool_results["dmidecode"] = hw.result("ok")
-        inv.output["dmidecode"] = "Physical Memory Array\n\tError Correction Type: Multi-bit ECC\n\nPhysical Memory Array\n\tError Correction Type: Unknown\n"
-        ecc = inv.memory()["data"]["ecc_reported"]
+        table = self.root / "sys/firmware/dmi/tables/DMI"
+        table.parent.mkdir(parents=True)
+        a = bytes([16, 7, 0, 0, 0, 0, 6, 0, 0])
+        b = bytes([16, 7, 0, 0, 0, 0, 2, 0, 0])
+        table.write_bytes(a + b + bytes([127, 4, 0, 0, 0, 0]))
+        ecc = self.collect()["memory"]["data"]["ecc_reported"]
         self.assertEqual(ecc["status"], "unknown")
         self.assertEqual(ecc["data"], ["Multi-bit ECC", "Unknown"])
 
-    def test_mac_derived_interface_names_are_redacted(self):
-        self.put("sys/class/net/enxaabbccddeeff/ifindex", "2")
-        serialized = json.dumps(hw.Inventory(self.root).network())
-        self.assertNotIn("aabbccddeeff", serialized)
-        self.assertIn("interface-2", serialized)
-
-    def test_unreadable_numa_and_thermal_are_not_reported_absent(self):
+    def test_no_tools_takes_precedence_over_diagnostics(self):
         self.fixture()
-        inv = hw.Inventory(self.root)
-        read = inv.read
-        with patch.object(inv, "read", side_effect=lambda path, number=False: hw.result("permission_denied", source=path) if path.endswith("/meminfo") else read(path, number)):
-            self.assertEqual(inv.numa()["data"][0]["memory_bytes"]["status"], "permission_denied")
-        entries = inv.entries
-        with patch.object(inv, "entries", side_effect=lambda path, pattern="*": hw.result("permission_denied", source=path) if path.endswith("hwmon0") else entries(path, pattern)):
-            self.assertEqual(inv.thermals()["status"], "permission_denied")
+        result = subprocess.check_output([self.binary, "--root", self.root, "--diagnostics", "--no-tools"])
+        self.assertEqual(json.loads(result), self.collect())
 
-    def test_negative_nic_speed_is_unknown(self):
-        self.put("sys/class/net/eth0/speed", "-1")
-        self.assertEqual(hw.Inventory(self.root).network()["data"][0]["speed_mbps"]["status"], "unknown")
+    def test_cli_errors_fail_without_inventory(self):
+        for args in [["--root"], ["--root", str(self.root / "missing")], ["--bogus"]]:
+            result = subprocess.run([self.binary] + args, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(result.stdout)
 
+    def test_smbios_binary_fixture(self):
+        self.fixture()
+        a=bytearray(0x17);a[0]=16;a[1]=len(a);a[6]=6
+        b=bytearray(0x22);b[0]=17;b[1]=len(b);b[8]=72;b[10]=64;b[12:14]=(32768-1).to_bytes(2,"little");b[0x1c:0x20]=(32768).to_bytes(4,"little");b[0x12]=0x1a
+        end=bytes([127,4,0,0,0,0])
+        p=self.root/"sys/firmware/dmi/tables/DMI";p.parent.mkdir(parents=True)
+        p.write_bytes(a+b"\0\0"+b+b"PRIVATE_SERIAL\0\0"+end)
+        data=self.collect()["memory"]["data"]
+        self.assertEqual(data["ecc_reported"]["data"],["Multi-bit ECC"])
+        self.assertEqual(data["dimms"]["data"][0]["Size"],"32768 MiB")
+        self.assertNotIn("PRIVATE_SERIAL",json.dumps(data))
+        p.write_bytes(a+b"\0\0")
+        self.assertEqual(self.collect()["memory"]["data"]["ecc_reported"]["status"],"unknown")
+
+    def test_inventory_schema(self):
+        self.fixture()
+        data=self.collect()
+        schema=json.loads((ROOT/"schemas/hardware-inventory-v1.1.json").read_text())
+        self.assertEqual(set(schema["required"]),set(data))
+        if path := os.getenv("HOMESTEAD_SCHEMA_SAMPLE"):
+            Path(path).write_text(json.dumps(data))
+        try:
+            from jsonschema import Draft202012Validator
+        except ImportError:
+            return # Optional host dependency; envelope still checked.
+        validator=Draft202012Validator(schema)
+        validator.validate(data)
+        data["cpu"]["data"]=None
+        self.assertFalse(validator.is_valid(data))
 
 if __name__ == "__main__":
     unittest.main()

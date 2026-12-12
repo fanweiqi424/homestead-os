@@ -40,6 +40,7 @@ local authentication and recovery checkpoints.
 
 ```sh
 python3 scripts/homestead.py test
+python3 scripts/homestead.py native-test
 python3 scripts/homestead.py doctor
 python3 scripts/homestead.py bootstrap
 python3 scripts/homestead.py build
@@ -53,3 +54,7 @@ existing Docker Desktop builder explicitly.
 
 The first Homestead Core command is `homestead-hardware`, a read-only,
 versioned JSON inventory. See the [interface and privacy contract](docs/HARDWARE.md).
+
+## Native runtime migration
+
+See [Native migration](docs/NATIVE-MIGRATION.md) for the Rust/C++ collector, build integration, compatibility changes, and validation gates. Offline QEMU passed the 34 native engineering image checks.
