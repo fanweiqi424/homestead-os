@@ -207,6 +207,7 @@ impl Hardware {
 pub struct Package {
     pub manifest: Manifest,
     pub digest: String,
+    pub manifest_len: u64,
     pub source: PathBuf,
 }
 
@@ -226,14 +227,11 @@ pub struct Plan {
 impl Catalogue {
     pub fn load(&mut self, dir: &Path, keys: &[Vec<u8>]) -> Result<()> {
         let manifests = dir.join("manifests");
-        let mut total = 0usize;
+        let mut total: u64 = self.packages.values().map(|p| p.manifest_len).sum();
         for entry in fs::read_dir(&manifests)? {
             let file = entry?.path();
             if file.extension().is_none_or(|ext| ext != "json") {
                 continue;
-            }
-            if self.packages.len() >= 4096 {
-                return fail("catalogue_limit");
             }
             let id = file
                 .file_stem()
@@ -241,8 +239,7 @@ impl Catalogue {
                 .ok_or("invalid_id")?;
             split(id)?;
             let raw = read_file(&file, MAX_MANIFEST)?;
-            total += raw.len();
-            if total > 64 * 1024 * 1024 {
+            if total + raw.len() as u64 > 64 * 1024 * 1024 && !self.packages.contains_key(id) {
                 return fail("catalogue_limit");
             }
             let sig = read_file(&file.with_extension("sig"), 64)?;
@@ -265,11 +262,16 @@ impl Catalogue {
                 }
                 continue;
             }
+            if self.packages.len() >= 4096 {
+                return fail("catalogue_limit");
+            }
+            total += raw.len() as u64;
             self.packages.insert(
                 id.to_owned(),
                 Package {
                     manifest,
                     digest,
+                    manifest_len: raw.len() as u64,
                     source: dir.to_path_buf(),
                 },
             );

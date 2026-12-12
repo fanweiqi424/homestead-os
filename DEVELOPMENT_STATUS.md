@@ -20,14 +20,17 @@ and pushes to this development branch. Keep `main` and the recovery resources in
    Its offline build resumed using cached host GNU gettext. The engineering
    profile remains available. The SDK now has an independent generation
    command. Revalidate CMake's private OpenSSL libraries in the guest.
+   Profile isolation and trust are recorded in `2d92356`. The native fixture
+   suite now passes the bounded storage and failure recovery cases.
 
 ### Acceptance checklist
 
 - [x] Establish a three-boot engineering reference and identify the CMake ABI failure.
 - [x] Initialize protected release trust with the pinned prior image verification key.
 - [x] Validate rebuild continuity and explicit rollover on temporary keys.
-- [ ] Validate verified payload reuse, retention, capacity and reserve checks.
-- [ ] Validate live safe recovery, failed activation and durable interruption recovery.
+- [x] Validate payload reuse, retention, capacity and reserves in the Linux fixture.
+- [x] Exercise lost metadata, partial activation and interrupted transactions in the fixture.
+- [ ] Verify these cases against live systemd in QEMU.
 - [ ] Run Core, SDK and three-boot recovery checks on the consolidated image.
 - [ ] Measure Core installed size, RAM, CPU and boot latency, then retain verified media.
 - [ ] Publish validated development commits. Leave Pilot disabled.

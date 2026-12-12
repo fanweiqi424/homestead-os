@@ -94,8 +94,34 @@ impl Selection {
     }
 }
 
+#[cfg(any(not(feature = "fixture"), test))]
+fn parse_units(text: &str) -> Result<(Names, Names)> {
+    let mut running = Names::new();
+    let mut failed = Names::new();
+    for line in text.lines().filter(|s| !s.trim().is_empty()) {
+        let mut columns = line.split_whitespace();
+        let name = columns
+            .next()
+            .and_then(|s| s.strip_prefix("homestead-managed@"))
+            .and_then(|s| s.strip_suffix(".service"))
+            .filter(|s| catalogue::token(s))
+            .ok_or("invalid_managed_unit")?;
+        let state = columns.nth(1).ok_or("invalid_managed_unit")?;
+        match state {
+            "inactive" => (),
+            "failed" => {
+                failed.insert(name.to_owned());
+            }
+            _ => {
+                running.insert(name.to_owned());
+            }
+        }
+    }
+    Ok((running, failed))
+}
+
 impl Active {
-    fn services(&self) -> Names {
+    pub(crate) fn services(&self) -> Names {
         self.catalogue
             .packages
             .values()
@@ -160,12 +186,14 @@ impl Context {
             match action {
                 "is-active" => return Ok(marker.try_exists()?),
                 "start" | "restart" => {
-                    if self.root.join("fail-start").try_exists()? {
+                    if self.root.join("fail-start").try_exists()?
+                        || self.root.join(format!("fail-start-{name}")).try_exists()?
+                    {
                         return fail("service_failed");
                     }
                     fs::write(marker, b"running")?;
                 }
-                "stop" => {
+                "stop" | "reset-failed" => {
                     if marker.try_exists()? {
                         fs::remove_file(marker)?;
                     }
@@ -185,50 +213,110 @@ impl Context {
                     &format!("homestead-managed@{name}.service"),
                 ])
                 .output()?;
-            if !out.status.success() && action != "is-active" {
+            if !out.status.success()
+                && !(action == "is-active" && matches!(out.status.code(), Some(3 | 4)))
+            {
                 return fail("service_failed");
             }
             Ok(out.status.success())
         }
     }
-    pub fn resume_services(&self, active: &Active) -> Result<()> {
-        for name in &active.receipt.selection.enabled {
-            self.systemd("start", name)?;
+    // This list comes from the actual service manager, never from a possibly
+    // corrupt generation. No caller can pass a glob or an arbitrary system unit.
+    fn managed_units(&self) -> Result<(Names, Names)> {
+        #[cfg(feature = "fixture")]
+        {
+            let mut running = Names::new();
+            for item in fs::read_dir(&self.state)? {
+                let item = item?;
+                let file = item.file_name();
+                if let Some(name) = file.to_str().and_then(|s| s.strip_prefix("test-")) {
+                    if catalogue::token(name)
+                        && item.file_type()?.is_file()
+                        && read_file(&item.path(), 32)? == b"running"
+                    {
+                        running.insert(name.to_owned());
+                    }
+                }
+            }
+            Ok((running, Names::new()))
+        }
+        #[cfg(not(feature = "fixture"))]
+        {
+            let out = std::process::Command::new("/usr/bin/systemctl")
+                .env_clear()
+                .env("LC_ALL", "C")
+                .env("SYSTEMD_COLORS", "0")
+                .args([
+                    "--no-pager",
+                    "--plain",
+                    "--no-legend",
+                    "--full",
+                    "--all",
+                    "list-units",
+                    "homestead-managed@*.service",
+                ])
+                .output()?;
+            if !out.status.success() {
+                return fail("service_inventory_failed");
+            }
+            parse_units(std::str::from_utf8(&out.stdout)?)
+        }
+    }
+
+    pub fn running_services(&self) -> Result<Names> {
+        Ok(self.managed_units()?.0)
+    }
+
+    pub fn stop_managed(&self) -> Result<()> {
+        let (running, failed) = self.managed_units()?;
+        if running.is_empty() && failed.is_empty() {
+            return Ok(());
+        }
+        for name in running {
+            // Attempt every stop even if one job races with unit teardown.
+            let _ = self.systemd("stop", &name);
+        }
+        let (remaining, failed) = self.managed_units()?;
+        for name in &failed {
+            let _ = self.systemd("reset-failed", name);
+        }
+        if !remaining.is_empty()
+            || (!failed.is_empty() && self.managed_units()? != (Names::new(), Names::new()))
+        {
+            return fail("service_stop_failed");
         }
         Ok(())
     }
-    pub fn transition_services(&self, old: Option<&Active>, new: &Active) -> Result<()> {
-        let mut running = Names::new();
-        if let Some(old) = old {
-            for name in old.services() {
-                if self.systemd("is-active", &name)? {
-                    running.insert(name);
+
+    pub fn start_managed(&self, desired: &Names) -> Result<()> {
+        for name in desired {
+            if self.systemd("start", name).is_err()
+                || !self.systemd("is-active", name).unwrap_or(false)
+            {
+                self.stop_managed()?;
+                return fail("service_failed");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn resume_services(&self, active: &Active) -> Result<()> {
+        self.start_managed(&active.receipt.selection.enabled)
+    }
+
+    pub fn desired_services(&self, old: Option<&Active>, new: &Active, running: &Names) -> Names {
+        let mut desired = new.receipt.selection.enabled.clone();
+        if let Some(prior) = old {
+            let previous = prior.services();
+            let available = new.services();
+            for name in running.intersection(&available) {
+                if previous.contains(name) && !prior.receipt.selection.enabled.contains(name) {
+                    desired.insert(name.clone());
                 }
             }
         }
-        let mut desired = new.receipt.selection.enabled.clone();
-        let available = new.services();
-        for name in &running {
-            if available.contains(name)
-                && !old.is_some_and(|a| a.receipt.selection.enabled.contains(name))
-            {
-                desired.insert(name.clone());
-            }
-        }
-        for name in running.difference(&desired) {
-            self.systemd("stop", name)?;
-        }
-        for name in desired {
-            self.systemd(
-                if running.contains(&name) {
-                    "restart"
-                } else {
-                    "start"
-                },
-                &name,
-            )?;
-        }
-        Ok(())
+        desired
     }
     pub fn service(&self, args: &[String], hw: &Hardware) -> Result<Value> {
         if args.len() != 2
@@ -277,5 +365,18 @@ impl Context {
         Ok(
             json!({"name":name,"enabled":selection.enabled.contains(name),"running":self.systemd("is-active",name)?}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn manager_list_includes_pending_units_and_excludes_other_services() {
+        let result=parse_units("homestead-managed@one.service loaded activating start desc\nhomestead-managed@two.service loaded failed failed desc\nhomestead-managed@three.service loaded inactive dead desc\nhomestead-managed@four.service loaded active running desc\n").unwrap();
+        assert_eq!(result.0, Names::from(["one".to_owned(), "four".to_owned()]));
+        assert_eq!(result.1, Names::from(["two".to_owned()]));
+        assert!(parse_units("sshd.service loaded active running").is_err());
+        assert!(parse_units("homestead-managed@*.service loaded active running").is_err());
     }
 }

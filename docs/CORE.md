@@ -103,16 +103,50 @@ device watcher or active Pilot grant in this release.
 - `rollback` verifies the previous generation against its own signed metadata
   and the current hardware. It works without the original catalogue.
 
-One nonblocking flock serializes writers. Each private staging directory
-contains a receipt, exact signed manifests and a new payload tree. Files
-are hashed during copy and after installation, then synced along with the
-directories. The manager renames a relative symlink over
-`/var/lib/homestead/current` after the complete generation is durable. The
-previous pointer, old generations and a root-only audit journal remain
-separate. A failed pre-publication operation cannot change the active tree.
-After a crash, use the current pointer and `verify` to determine the active
-generation. A prepared audit entry alone does not indicate activation. This
-journal is local and is not a defense against a malicious root account.
+One nonblocking flock serializes writers. Signed manifests, configuration,
+a receipt and a payload tree are assembled in private staging. Core syncs
+the contents and directories, saves the previous pointers and actual
+running service names in a durable intent, then publishes the relative
+`/var/lib/homestead/current` symlink by rename. A pending transition blocks
+verified capability queries. The previous pointer changes only after the
+requested services start and only to a generation that passed verification.
+
+A failed activation stops partially started units, restores both pointers
+and restarts only the formerly running services still authorized by the
+verified prior generation. After an interruption the next writer or boot
+reconciles the intent before accepting further changes. Forced safe recovery
+never resumes an interrupted optional service. The audit log rotates at
+1 MiB with one prior file. Local audit records cannot protect against a
+malicious administrator.
+
+## Content and capacity
+
+The installer copies external regular files into the cache after checking
+their signed SHA-256 and length. It never hard-links removable media.
+A separate pool backs installed files using one immutable inode per digest
+and mode (0444 for data, 0555 for executables). Before reuse Core checks
+ownership, mode, length and hash. It verifies the complete staged tree
+before activation. Configuration changes create new metadata and links.
+A corrupt shared inode can affect multiple generations. Automatic recovery
+can reconstruct a pinned prior selection from independently verified cache
+objects in a new generation. A missing or untrusted source cannot supply a
+replacement. Explicit rollback still requires a fully intact destination.
+
+`history` reports capacity and generation IDs. On this 4 GiB VM profile,
+normal operations budget 2.5 GiB and 131,072 distinct inodes for the managed
+store. The preflight uses filesystem blocks available to an unprivileged
+caller, counts hard links once and accounts for new metadata, directories
+and payloads. It preserves 64 MiB and 1,024 spare inodes. An empty emergency
+selection can use that reserve. Other writers may consume space during
+staging, so a successful estimate cannot guarantee allocation.
+
+At most eight managed generations are retained after successful publication.
+Core protects the active and prior good pointers regardless of age, keeps
+the initial generation and favors recent machine profiles before filling
+other slots with recent changes. Collection skips unknown directories and
+links. Only pool entries with no remaining payload links are reclaimed.
+Imported versions remain pinned in up to 64 catalogues under the store
+budget. Imports exceeding the budget fail without evicting approved material.
 
 ## Boot, profiles, services and recovery
 
@@ -140,9 +174,9 @@ a minimal safe generation. The included virtio profile matches 1af4:1001 or
   service payloads through `homestead-managed@.service`. The template uses
   a dynamic unprivileged account, no new privileges, a private network,
   restricted devices and read-only system paths. Enable and disable persist.
-  A failed service activation restores the previous pointer and attempts
-  service recovery. Disable the service and reset explicit settings before
-  removing it.
+  Safe recovery obtains managed instances directly from systemd, stops them
+  and checks for remaining activity even when both receipts are unreadable.
+  Disable a service and reset explicit settings before removing it.
 - `history` lists retained generation IDs and metadata validity. `recover ID`
   verifies and selects a retained tree. `recover auto` tries the prior tree
   and otherwise uses `recover safe` semantics. The latter creates an empty

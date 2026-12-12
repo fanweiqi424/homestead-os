@@ -2,6 +2,26 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Bounded component storage and recovery, 2026-12-12
+
+`python3 scripts/homestead.py native-test --docker-context desktop-linux`
+passed on a temporary Linux source copy with locked offline dependencies.
+The integrated suite passed 90 unittest cases, all 15 archived Python hardware
+tests, six Core and one collector Rust tests, C++ ASan/UBSan and inventory
+schema validation. The host workflow suite separately passed 20 tests.
+
+The non-root fixture exercises inode reuse with mode isolation, input and
+cache tampering, previous-selection reconstruction after shared damage,
+refusal under low space and inode pressure, emergency reserve use, rollback
+across retention, reclaiming unused links and bounded audit rotation.
+Failure injection covers abrupt exit before staging completes, after staging,
+before and after publication, after service starts and after the previous
+pointer changes. It also interrupts import, rollback and safe recovery.
+Tests check both prior pointers and the actual running set, including manual
+stops, startup failure, unreadable receipts, missing trust and missing
+inventory. The deployed binary excludes the fault switches. Live systemd
+checks remain pending until the isolated image finishes.
+
 ## Core profiles and release trust, 2026-12-12
 
 Commands below use `python3 scripts/homestead.py` with

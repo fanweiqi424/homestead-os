@@ -149,20 +149,29 @@ fn run(mut args: Vec<String>) -> Result<Value> {
                 .unwrap_or_default()
                 .split_whitespace()
                 .any(|s| s == "homestead.recovery=safe"));
-    if emergency {
-        // Empty recovery cannot grant any component, even without the collector
-        // or a readable release key. No command line enables root login.
-        let ctx = Context::new(root.clone()).unwrap_or_else(|_| Context {
+    let boot = action == "first-boot" && args.is_empty();
+    let trusted = Context::new(root.clone());
+    if emergency || (boot && trusted.is_err()) {
+        // No missing verifier, inventory or recovery flag can grant components.
+        // Stop the live units even when both selection receipts are unreadable.
+        let ctx = trusted.unwrap_or_else(|_| Context {
             base: root.join("usr/share/homestead"),
             state: root.join("var/lib/homestead"),
             root,
             keys: Vec::new(),
         });
-        let _lock = ctx.lock(auth::Operation::Recovery)?;
+        let _lock = ctx.safe_lock()?;
         return ctx.recover_locked("safe", &Hardware::detect(&ctx.root).unwrap_or_default());
     }
-    let ctx = Context::new(root)?;
-    let hw = Hardware::detect(&ctx.root)?;
+    let ctx = trusted?;
+    let hw = match Hardware::detect(&ctx.root) {
+        Ok(hw) => hw,
+        Err(_) if boot => {
+            let _lock = ctx.safe_lock()?;
+            return ctx.recover_locked("safe", &Hardware::default());
+        }
+        Err(error) => return Err(error),
+    };
     match action.as_str() {
         "first-boot" if args.is_empty() => return ctx.first_boot(&hw),
         "profile" => return ctx.profile(&args, &hw),

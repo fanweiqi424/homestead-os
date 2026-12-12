@@ -1,5 +1,9 @@
 //! Signed immutable generations. All writers hold an exclusive flock. Atomic
 //! replacement of "current" is the single publication point for a component set.
+#[path = "activation.rs"]
+mod activation;
+#[path = "storage.rs"]
+mod storage;
 use crate::{
     auth::{self, Operation},
     catalogue::{self, Catalogue, FileSpec, Hardware, Names, Plan, Registry, MAX_MANIFEST},
@@ -18,6 +22,7 @@ use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+use storage::Use;
 
 #[derive(Clone, Default, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -130,32 +135,39 @@ fn copy_verified(file: &FileSpec, src: &Path, dest: &Path, permissions: u32) -> 
     Ok(())
 }
 
-struct Stage(PathBuf);
-impl Stage {
-    fn start(parent: &Path) -> Result<Self> {
+struct Stage<'a>(PathBuf, &'a Context);
+impl<'a> Stage<'a> {
+    fn clear(parent: &Path) -> Result<()> {
         let dir = parent.join(".preparing");
         if dir.try_exists()? {
             checked_dir(&dir)?;
             fs::remove_dir_all(&dir)?;
         }
+        Ok(())
+    }
+    fn start(parent: &Path, ctx: &'a Context) -> Result<Self> {
+        let dir = parent.join(".preparing");
         fs::create_dir(&dir)?;
         fs::set_permissions(&dir, Permissions::from_mode(0o700))?;
         fs::create_dir(dir.join("manifests"))?;
-        Ok(Self(dir))
+        Ok(Self(dir, ctx))
     }
     fn finish(self, dest: &Path) -> Result<()> {
         if dest.try_exists()? {
             return fail("existing_generation");
         }
         fs::set_permissions(&self.0, Permissions::from_mode(0o755))?;
+        sync_dir(&self.1.state.join("objects"))?;
         sync_dirs(&self.0)?;
         fs::rename(&self.0, dest)?;
         sync_dir(dest.parent().ok_or("missing_parent")?)
     }
 }
-impl Drop for Stage {
+impl Drop for Stage<'_> {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if fs::remove_dir_all(&self.0).is_ok() {
+            let _ = self.1.clean_objects();
+        }
     }
 }
 
@@ -189,6 +201,10 @@ fn check_tree(path: &Path, tree: &Path, expected: &mut BTreeMap<String, &FileSpe
         let spec = expected.remove(key).ok_or("unexpected_file")?;
         let input = open_file(&file)?;
         let metadata = input.metadata()?;
+        #[cfg(not(feature = "fixture"))]
+        if metadata.uid() != 0 {
+            return fail("untrusted_owner");
+        }
         if metadata.mode() & 0o7777 != mode(spec) || metadata.len() != spec.size {
             return fail("payload_metadata");
         }
@@ -202,6 +218,12 @@ fn check_tree(path: &Path, tree: &Path, expected: &mut BTreeMap<String, &FileSpe
 
 impl Context {
     pub fn lock(&self, op: Operation) -> Result<File> {
+        self.acquire(op, false)
+    }
+    pub fn safe_lock(&self) -> Result<File> {
+        self.acquire(Operation::Recovery, true)
+    }
+    fn acquire(&self, op: Operation, safe: bool) -> Result<File> {
         auth::mutation(op)?;
         // /var/lib is provided by the OS. The standalone Linux fixture creates it.
         #[cfg(feature = "fixture")]
@@ -219,16 +241,30 @@ impl Context {
         {
             return fail("store_busy");
         }
+        if safe {
+            self.stop_managed()?;
+        }
         ensure_dir(&self.state.join("generations"))?;
+        self.reconcile(safe)?;
         Ok(lock)
     }
     pub fn audit(&self, event: &str, id: &str, previous: Option<&str>) -> Result<()> {
+        let journal = self.state.join("audit.jsonl");
+        if let Ok(m) = fs::symlink_metadata(&journal) {
+            if !m.is_file() || m.nlink() != 1 {
+                return fail("unsafe_audit");
+            }
+            if m.len() >= storage::AUDIT_LIMIT {
+                fs::rename(&journal, self.state.join("audit.jsonl.1"))?;
+                sync_dir(&self.state)?;
+            }
+        }
         let mut f = OpenOptions::new()
             .append(true)
             .create(true)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
-            .open(self.state.join("audit.jsonl"))?;
+            .open(journal)?;
         writeln!(
             f,
             "{}",
@@ -251,37 +287,68 @@ impl Context {
             return fail("empty_catalogue");
         }
         let active = self.catalogue()?;
-        let mut objects = Names::new();
         let parent = self.state.join("catalogue");
         ensure_dir(&parent)?;
-        let stage = Stage::start(&parent)?;
-        fs::create_dir(stage.0.join("objects"))?;
+        Stage::clear(&parent)?;
         let mut ids = Registry::new();
+        let mut unique = active.packages.len();
+        let mut bytes: u64 = active.packages.values().map(|p| p.manifest_len).sum();
+        let mut objects = BTreeMap::new();
         for (id, p) in &incoming.packages {
             if let Some(old) = active.packages.get(id) {
                 if p.digest != old.digest {
                     return fail("conflicting_manifest");
                 }
+            } else {
+                unique += 1;
+                bytes += p.manifest_len;
             }
-            copy_manifest(&incoming, id, &stage.0, &self.keys)?;
             ids.insert(id.clone(), p.digest.clone());
             for f in &p.manifest.files {
-                if objects.insert(f.sha256.clone()) {
-                    let rel = format!("objects/{}", f.sha256);
-                    if !fs::symlink_metadata(path.join("objects"))?.is_dir() {
-                        return fail("invalid_source");
-                    }
-                    copy_verified(f, &path.join(&rel), &stage.0.join(&rel), 0o444)?;
+                if objects
+                    .insert(&f.sha256, f)
+                    .is_some_and(|existing| existing.size != f.size)
+                {
+                    return fail("payload_length");
                 }
             }
         }
+        if unique > 4096 || bytes > 64 * 1024 * 1024 {
+            return fail("catalogue_limit");
+        }
+        if !objects.is_empty() && !fs::symlink_metadata(path.join("objects"))?.is_dir() {
+            return fail("invalid_source");
+        }
         let digest = crypto::hash(&serde_json::to_vec(&ids)?)?;
         let dest = parent.join(&digest);
-        if !dest.try_exists()? {
-            stage.finish(&dest)?;
-            self.audit("import", &digest, None)?;
+        let response = json!({"catalogue":digest,"packages":ids.len(),"objects":objects.len()});
+        if dest.try_exists()? {
+            checked_dir(&dest)?;
+            checked_dir(&dest.join("objects"))?;
+            for (hash, f) in objects {
+                storage::verify_blob(&path.join("objects").join(hash), f, None)?;
+                storage::verify_blob(&dest.join("objects").join(hash), f, Some(0o444))?;
+            }
+            return Ok(response);
         }
-        Ok(json!({"catalogue":digest,"packages":ids.len(),"objects":objects.len()}))
+        if fs::read_dir(&parent)?.count() >= storage::SOURCES {
+            return fail("catalogue_limit");
+        }
+        self.clean_objects()?;
+        self.preflight(&incoming, ids.keys(), Use::Cache, 0, false)?;
+        let stage = Stage::start(&parent, self)?;
+        fs::create_dir(stage.0.join("objects"))?;
+        for id in ids.keys() {
+            copy_manifest(&incoming, id, &stage.0, &self.keys)?;
+        }
+        for (hash, f) in objects {
+            let rel = Path::new("objects").join(hash);
+            storage::materialize(self, Use::Cache, f, &path.join(&rel), &stage.0.join(&rel))?;
+        }
+        self.interrupt("before-import");
+        stage.finish(&dest)?;
+        self.audit("import", &digest, None)?;
+        Ok(response)
     }
     pub fn pointer(&self, name: &str) -> Result<Option<String>> {
         let target = match fs::read_link(self.state.join(name)) {
@@ -298,6 +365,10 @@ impl Context {
     }
     fn point(&self, name: &str, id: &str) -> Result<()> {
         generation(id)?;
+        let pointer = self.state.join(name);
+        if pointer.try_exists()? && !pointer.is_symlink() {
+            return fail("invalid_pointer");
+        }
         let pending = self.state.join(".pending");
         if pending.is_symlink() {
             fs::remove_file(&pending)?;
@@ -306,39 +377,13 @@ impl Context {
         fs::rename(pending, self.state.join(name))?;
         sync_dir(&self.state)
     }
-    fn activate(&self, event: &str, new: &Active, old: Option<&str>, hw: &Hardware) -> Result<()> {
-        let id = &new.receipt.generation;
-        let former = old.and_then(|prior| self.inspect(prior, hw, true).ok());
-        self.provision(new, hw, false)?;
-        self.audit("prepared", id, old)?;
-        if let Some(prior) = old {
-            self.point("previous", prior)?;
-        }
-        self.point("current", id)?;
-        let result = self
-            .provision(new, hw, true)
-            .and_then(|_| self.transition_services(former.as_ref(), new));
-        if let Err(e) = result {
-            if let Some(prior) = old {
-                self.point("current", prior)?;
-                if let Some(before) = former.as_ref() {
-                    if self.transition_services(Some(new), before).is_err() {
-                        self.audit("service_recovery_required", prior, Some(id))?;
-                        return fail("service_recovery_required");
-                    }
-                }
-            } else {
-                fs::remove_file(self.state.join("current"))?;
-                sync_dir(&self.state)?;
-            }
-            self.audit("activation_reverted", id, old)?;
-            return Err(e);
-        }
-        self.audit(event, id, old)
-    }
     pub fn inspect(&self, id: &str, hw: &Hardware, full: bool) -> Result<Active> {
         generation(id)?;
         let folder = self.state.join("generations").join(id);
+        checked_dir(&folder)?;
+        if folder.join(".candidate").try_exists()? {
+            return fail("unconfirmed_generation");
+        }
         self.inspect_path(&folder, id, hw, full)
     }
     fn inspect_path(&self, folder: &Path, id: &str, hw: &Hardware, full: bool) -> Result<Active> {
@@ -382,11 +427,15 @@ impl Context {
         })
     }
     pub fn current(&self, hw: &Hardware, full: bool) -> Result<Active> {
-        self.inspect(
-            &self.pointer("current")?.ok_or("not_initialized")?,
-            hw,
-            full,
-        )
+        if self.pending()? {
+            return fail("activation_pending");
+        }
+        let id = self.pointer("current")?.ok_or("not_initialized")?;
+        let active = self.inspect(&id, hw, full)?;
+        if self.pending()? || self.pointer("current")?.as_deref() != Some(id.as_str()) {
+            return fail("activation_pending");
+        }
+        Ok(active)
     }
 
     pub fn commit(
@@ -401,23 +450,11 @@ impl Context {
         selection.check_profile(&plan, cat, hw)?;
         let id = now()?;
         let parent = self.state.join("generations");
-        let stage = Stage::start(&parent)?;
-        selection.config_files(&stage.0, &plan, cat, true)?;
+        Stage::clear(&parent)?;
+        self.clean_objects()?;
         let mut packages = Registry::new();
-        let tree = stage.0.join("tree");
-        fs::create_dir(&tree)?;
         for name in &plan.order {
-            let package = cat.package(name)?;
-            copy_manifest(cat, name, &stage.0, &self.keys)?;
-            packages.insert(name.clone(), package.digest.clone());
-            for f in &package.manifest.files {
-                copy_verified(
-                    f,
-                    &package.source.join("objects").join(&f.sha256),
-                    &tree.join(&f.path),
-                    mode(f),
-                )?;
-            }
+            packages.insert(name.clone(), cat.package(name)?.digest.clone());
         }
         let receipt = Receipt {
             schema: 1,
@@ -426,15 +463,48 @@ impl Context {
             selection,
             packages,
         };
-        write_new(
-            &stage.0.join("receipt.json"),
-            &serde_json::to_vec(&receipt)?,
-            0o444,
+        let encoded = serde_json::to_vec(&receipt)?;
+        if encoded.len() > 4 * 1024 * 1024 {
+            return fail("receipt_limit");
+        }
+        self.preflight(
+            cat,
+            plan.order.iter(),
+            Use::Tree,
+            encoded.len() as u64,
+            event == "recover-safe" && plan.order.is_empty(),
         )?;
+        let stage = Stage::start(&parent, self)?;
+        receipt.selection.config_files(&stage.0, &plan, cat, true)?;
+        let tree = stage.0.join("tree");
+        fs::create_dir(&tree)?;
+        for name in &plan.order {
+            let package = cat.package(name)?;
+            copy_manifest(cat, name, &stage.0, &self.keys)?;
+            for f in &package.manifest.files {
+                storage::materialize(
+                    self,
+                    Use::Tree,
+                    f,
+                    &package.source.join("objects").join(&f.sha256),
+                    &tree.join(&f.path),
+                )?;
+            }
+        }
+        write_new(&stage.0.join("receipt.json"), &encoded, 0o444)?;
+        write_new(&stage.0.join(".managed"), id.as_bytes(), 0o444)?;
+        write_new(&stage.0.join(".candidate"), id.as_bytes(), 0o444)?;
         let next = self.inspect_path(&stage.0, &id, hw, true)?;
         self.provision(&next, hw, false)?;
+        self.interrupt("before-stage");
         stage.finish(&parent.join(&id))?;
-        self.activate(event, &next, old, hw)?;
+        self.interrupt("after-stage");
+        if let Err(e) = self.activate(event, &next, old, hw) {
+            if !self.pending()? && parent.join(&id).is_dir() {
+                self.cleanup_candidate(&id, false)?;
+            }
+            return Err(e);
+        }
         Ok(json!({"generation":id,"previous":old,"plan":plan,"changed":true}))
     }
 
@@ -528,8 +598,18 @@ impl Context {
             entries.insert(id, info);
         }
         Ok(
-            json!({"current":self.pointer("current")?,"previous":self.pointer("previous")?,"generations":entries}),
+            json!({"current":self.pointer("current")?,"previous":self.pointer("previous")?,"generations":entries,"storage":self.space_report()?}),
         )
+    }
+
+    fn rebuild_previous(&self, id: &str, prior: Option<&str>, hw: &Hardware) -> Result<Value> {
+        let before = self.inspect(id, hw, false)?;
+        let cat = self.catalogue()?;
+        self.detach_corrupt(&before, &cat)?;
+        self.stop_managed()?;
+        let mut report = self.commit(before.receipt.selection, &cat, hw, prior, "recover-copy")?;
+        report["recovered"] = json!("verified_cache");
+        Ok(report)
     }
 
     pub fn recover_locked(&self, mode: &str, hw: &Hardware) -> Result<Value> {
@@ -537,15 +617,30 @@ impl Context {
         if mode == "auto" {
             if let Ok(Some(id)) = self.pointer("previous") {
                 if let Ok(a) = self.inspect(&id, hw, true) {
-                    if self.activate("recover", &a, prior.as_deref(), hw).is_ok() {
+                    if self
+                        .activate("recover-auto", &a, prior.as_deref(), hw)
+                        .is_ok()
+                    {
                         return Ok(json!({"generation":id,"recovered":"previous"}));
                     }
+                } else if let Ok(report) = self.rebuild_previous(&id, prior.as_deref(), hw) {
+                    return Ok(report);
                 }
             }
         } else if mode != "safe" {
             let a = self.inspect(mode, hw, true)?;
             self.activate("recover", &a, prior.as_deref(), hw)?;
             return Ok(json!({"generation":mode,"recovered":"explicit"}));
+        }
+        self.stop_managed()?;
+        if let Some(id) = prior.as_ref().filter(|id| {
+            self.inspect(id, hw, true)
+                .is_ok_and(|a| a.receipt.selection == Selection::safe())
+        }) {
+            self.audit("recover-safe", id, None)?;
+            return Ok(
+                json!({"generation":id,"plan":Catalogue::default().resolve(Names::new(),hw)?,"changed":false}),
+            );
         }
         self.commit(
             Selection::safe(),
