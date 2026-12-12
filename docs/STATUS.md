@@ -2,6 +2,19 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Signed catalogue, 2026-12-12
+
+The native migration was pushed to the requested branch as `8f61ec9`.
+`python3 scripts/homestead.py lock --docker-context desktop-linux` generated
+the Cargo lock from the pinned local cache. `python3 scripts/homestead.py
+native-test --docker-context desktop-linux` passed 40 Python cases, three
+Core Rust tests, the Rust storage projection test, ASan/UBSan and inventory
+schema validation. Ten catalogue cases use a real temporary signing key,
+including tampering, symlink rejection, hardware filtering, exact versions,
+duplicate providers, missing dependencies, cycles and diamond graphs.
+The component JSON schema passed Draft 2020-12 meta-validation. This increment
+was tested in the builder. Target integration follows transaction tests.
+
 ## Native migration on dev/native-rewrite, 2026-12-12
 
 The supplied patch was compiled using the existing builder. No host packages

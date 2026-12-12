@@ -34,3 +34,7 @@ credentials/
 __pycache__/
 .venv/
 target/
+
+# Only extracted inside temporary builder working trees
+native/package/homestead-core/src/vendor/
+native/package/homestead-core/src/.cargo/

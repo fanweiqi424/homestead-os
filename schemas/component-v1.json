@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://homestead.invalid/schemas/component-v1.json",
+  "title": "Homestead signed component manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "version",
+    "abi",
+    "kind",
+    "capabilities",
+    "dependencies",
+    "files"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,9})\\.(0|[1-9][0-9]{0,9})\\.(0|[1-9][0-9]{0,9})$"
+    },
+    "abi": {
+      "const": "x86_64-linux-gnu"
+    },
+    "kind": {
+      "enum": [
+        "tool",
+        "library",
+        "driver",
+        "firmware",
+        "toolchain",
+        "service",
+        "profile",
+        "configuration"
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+      },
+      "maxItems": 256,
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.-]{0,63}@(0|[1-9][0-9]{0,9})\\.(0|[1-9][0-9]{0,9})\\.(0|[1-9][0-9]{0,9})$"
+      },
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "cpu_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_]{1,64}$"
+      },
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "pci_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{4}:[a-f0-9]{4}$"
+      },
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "kernel": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.+-]{1,200}$"
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+      },
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 65536,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "size"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^(?:bin|lib|share|etc|sdk|services|firmware)/(?!\\.{1,2}(?:/|$))[A-Za-z0-9_+.-]{1,200}(?:/(?!\\.{1,2}(?:/|$))[A-Za-z0-9_+.-]{1,200}){0,30}$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 536870912
+          },
+          "executable": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "driver",
+              "firmware"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kernel",
+          "pci_ids"
+        ],
+        "properties": {
+          "pci_ids": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "driver"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "modules": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
+}

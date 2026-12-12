@@ -5,12 +5,13 @@ and pushes to this development branch. Keep `main` and the recovery resources in
 
 ## Active milestones
 
-1. Native migration. Buildroot cross-compile, all 30 tests, Rust diagnostic
+1. Native migration, pushed as `8f61ec9`. Buildroot cross-compile, all 30 tests, Rust diagnostic
    projection, ASan/UBSan, 34 QEMU checks and three full VM inventory schema
    validations passed. See [migration evidence](docs/NATIVE-MIGRATION.md).
-2. Core infrastructure. Catalogue, capability registry, resolution, transactions,
-   hardware profiles and provisioning, first boot, development tools, service
-   and configuration management, and recovery follow native validation.
+2. Core infrastructure. The signed catalogue, available provider registry and
+   pinned resolver pass Linux fixture tests. See [Core](docs/CORE.md). Next
+   implement transactions and active capability bindings, followed by hardware
+   profiles, first boot, development tools, services, configuration and recovery.
 3. Consolidation. Build and measure an isolated Python-free Core, keeping
    scientific software separately available and preserving the builder.
 

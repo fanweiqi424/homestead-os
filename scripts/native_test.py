@@ -25,6 +25,18 @@ def main():
             if not all(m.isfile() for m in archive):
                 raise ValueError("Only regular test sources allowed")
             archive.extractall(filter="data")
+        core = Path("native/package/homestead-core/src")
+        if core.is_dir():
+            subprocess.run(["python3", core.parent / "vendor.py", output.parents[1] / "downloads", core], check=True)
+            os.environ["CARGO_HOME"] = str(Path(tmp) / "cargo")
+            if sys.argv[2] == "lock":
+                subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=core, check=True)
+                sys.stdout.buffer.write((core / "Cargo.lock").read_bytes())
+                return
+            subprocess.run(["cargo", "test", "--offline", "--locked", "--quiet", "-j8"], cwd=core,
+                           check=True, stdout=sys.stderr)
+            subprocess.run(["cargo", "build", "--features", "fixture", "--offline", "--locked", "--quiet", "-j8"], cwd=core, check=True)
+            os.environ["HOMESTEAD_CORE_BINARY"] = str((core / "target/debug/homestead-core").resolve())
         src = Path("native/package/homestead-hardware/src")
         subprocess.run(["c++", "-std=c++17", "-fsanitize=undefined,address", "-fno-sanitize-recover=all",
                         "-I", src, src / "smbios.cpp", "tests/smbios_test.cpp", "-o", "./smbios-test"], check=True)
