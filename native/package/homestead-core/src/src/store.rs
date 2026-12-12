@@ -91,7 +91,7 @@ fn sync_dirs(path: &Path) -> Result<()> {
     sync_dir(path)
 }
 
-fn write_new(dest: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+pub fn write_new(dest: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let mut f = OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -222,7 +222,7 @@ impl Context {
         ensure_dir(&self.state.join("generations"))?;
         Ok(lock)
     }
-    fn audit(&self, event: &str, id: &str, previous: Option<&str>) -> Result<()> {
+    pub fn audit(&self, event: &str, id: &str, previous: Option<&str>) -> Result<()> {
         let mut f = OpenOptions::new()
             .append(true)
             .create(true)
@@ -306,12 +306,34 @@ impl Context {
         fs::rename(pending, self.state.join(name))?;
         sync_dir(&self.state)
     }
-    fn activate(&self, event: &str, id: &str, old: Option<&str>) -> Result<()> {
+    fn activate(&self, event: &str, new: &Active, old: Option<&str>, hw: &Hardware) -> Result<()> {
+        let id = &new.receipt.generation;
+        let former = old.and_then(|prior| self.inspect(prior, hw, true).ok());
+        self.provision(new, hw, false)?;
         self.audit("prepared", id, old)?;
         if let Some(prior) = old {
             self.point("previous", prior)?;
         }
         self.point("current", id)?;
+        let result = self
+            .provision(new, hw, true)
+            .and_then(|_| self.transition_services(former.as_ref(), new));
+        if let Err(e) = result {
+            if let Some(prior) = old {
+                self.point("current", prior)?;
+                if let Some(before) = former.as_ref() {
+                    if self.transition_services(Some(new), before).is_err() {
+                        self.audit("service_recovery_required", prior, Some(id))?;
+                        return fail("service_recovery_required");
+                    }
+                }
+            } else {
+                fs::remove_file(self.state.join("current"))?;
+                sync_dir(&self.state)?;
+            }
+            self.audit("activation_reverted", id, old)?;
+            return Err(e);
+        }
         self.audit(event, id, old)
     }
     pub fn inspect(&self, id: &str, hw: &Hardware, full: bool) -> Result<Active> {
@@ -331,6 +353,8 @@ impl Context {
         let mut catalogue = Catalogue::default();
         catalogue.load(folder, &self.keys)?;
         let plan = catalogue.resolve(r.selection.roots.clone(), hw)?;
+        r.selection.check_profile(&plan, &catalogue, hw)?;
+        r.selection.config_files(folder, &plan, &catalogue, false)?;
         if r.packages.len() != plan.order.len() || catalogue.packages.len() != plan.order.len() {
             return fail("unexpected_package");
         }
@@ -374,9 +398,11 @@ impl Context {
         event: &str,
     ) -> Result<Value> {
         let plan = cat.resolve(selection.roots.clone(), hw)?;
+        selection.check_profile(&plan, cat, hw)?;
         let id = now()?;
         let parent = self.state.join("generations");
         let stage = Stage::start(&parent)?;
+        selection.config_files(&stage.0, &plan, cat, true)?;
         let mut packages = Registry::new();
         let tree = stage.0.join("tree");
         fs::create_dir(&tree)?;
@@ -405,9 +431,10 @@ impl Context {
             &serde_json::to_vec(&receipt)?,
             0o444,
         )?;
-        self.inspect_path(&stage.0, &id, hw, true)?;
+        let next = self.inspect_path(&stage.0, &id, hw, true)?;
+        self.provision(&next, hw, false)?;
         stage.finish(&parent.join(&id))?;
-        self.activate(event, &id, old)?;
+        self.activate(event, &next, old, hw)?;
         Ok(json!({"generation":id,"previous":old,"plan":plan,"changed":true}))
     }
 
@@ -415,17 +442,6 @@ impl Context {
         let _lock = self.lock(Operation::Components)?;
         let prior = self.pointer("current")?;
         let cat = self.catalogue()?;
-        if action == "first-boot" {
-            if let Some(id) = prior {
-                self.inspect(&id, hw, true)?;
-                return Ok(json!({"generation":id,"changed":false}));
-            }
-            let selection = Selection {
-                profile: "safe".into(),
-                ..Selection::default()
-            };
-            return self.commit(selection, &cat, hw, None, action);
-        }
         let active = self.current(hw, true)?;
         let mut selection = active.receipt.selection.clone();
         let mut requested = Names::new();
@@ -487,9 +503,56 @@ impl Context {
     pub fn rollback(&self, hw: &Hardware) -> Result<Value> {
         let _lock = self.lock(Operation::Recovery)?;
         let target = self.pointer("previous")?.ok_or("no_previous_generation")?;
-        self.inspect(&target, hw, true)?;
+        let next = self.inspect(&target, hw, true)?;
         let prior = self.pointer("current")?;
-        self.activate("rollback", &target, prior.as_deref())?;
+        self.activate("rollback", &next, prior.as_deref(), hw)?;
         Ok(json!({"generation":target,"previous":prior}))
+    }
+}
+
+impl Context {
+    pub fn history(&self, hw: &Hardware) -> Result<Value> {
+        let mut entries = BTreeMap::new();
+        for e in fs::read_dir(self.state.join("generations"))? {
+            let e = e?;
+            let id = e.file_name().to_string_lossy().to_string();
+            if generation(&id).is_err() {
+                continue;
+            }
+            let info = match self.inspect(&id, hw, false) {
+                Ok(a) => {
+                    json!({"metadata_valid":true,"profile":a.receipt.selection.profile,"roots":a.receipt.selection.roots})
+                }
+                Err(_) => json!({"metadata_valid":false}),
+            };
+            entries.insert(id, info);
+        }
+        Ok(
+            json!({"current":self.pointer("current")?,"previous":self.pointer("previous")?,"generations":entries}),
+        )
+    }
+
+    pub fn recover_locked(&self, mode: &str, hw: &Hardware) -> Result<Value> {
+        let prior = self.pointer("current").unwrap_or(None);
+        if mode == "auto" {
+            if let Ok(Some(id)) = self.pointer("previous") {
+                if let Ok(a) = self.inspect(&id, hw, true) {
+                    if self.activate("recover", &a, prior.as_deref(), hw).is_ok() {
+                        return Ok(json!({"generation":id,"recovered":"previous"}));
+                    }
+                }
+            }
+        } else if mode != "safe" {
+            let a = self.inspect(mode, hw, true)?;
+            self.activate("recover", &a, prior.as_deref(), hw)?;
+            return Ok(json!({"generation":mode,"recovered":"explicit"}));
+        }
+        self.commit(
+            Selection::safe(),
+            &Catalogue::default(),
+            hw,
+            prior.as_deref(),
+            "recover-safe",
+        )
     }
 }

@@ -86,3 +86,46 @@ separate. A failed pre-publication operation cannot change the active tree.
 After a crash, use the current pointer and `verify` to determine the active
 generation. A prepared audit entry alone does not indicate activation. This
 journal is local and is not a defense against a malicious root account.
+
+## Boot, profiles, services and recovery
+
+`homestead-core.service` is a systemd oneshot before multi-user.target.
+It verifies the current generation and resumes enabled services. First boot
+selects one unambiguous compatible signed base profile. No match, an ambiguous
+match, an unavailable module or an unusable initial catalogue falls back to
+a minimal safe generation. The included virtio profile matches 1af4:1001 or
+1af4:1042 and the shipped kernel. Its storage drivers are built in.
+
+- `profile` shows selected modules and firmware. `profile auto`, `profile safe`
+  or `profile NAME[@VERSION]` switches the hardware selection. Driver and
+  firmware components must come through the active profile. Kmod resolves
+  installed kernel modules after a dry run. Built-ins are read from the
+  running kernel's module index. No out-of-tree driver installer runs.
+  Signed firmware files are exposed in the `updates/homestead` namespace for
+  matching kernel firmware requests. No firmware is flashed. Switching a
+  profile does not unload live drivers or reverse kernel state. Reboot to
+  test a clean hardware selection.
+- `config [COMPONENT]` reads settings. `config COMPONENT KEY VALUE` sets a
+  choice from the signed manifest. `--reset` as the value restores the first
+  choice. Generated per-service environment files contain only validated
+  `HOMESTEAD_` settings. They are public configuration, never secrets.
+- `service status|enable|disable|start|stop|restart NAME` acts only on signed
+  service payloads through `homestead-managed@.service`. The template uses
+  a dynamic unprivileged account, no new privileges, a private network,
+  restricted devices and read-only system paths. Enable and disable persist.
+  A failed service activation restores the previous pointer and attempts
+  service recovery. Disable the service and reset explicit settings before
+  removing it.
+- `history` lists retained generation IDs and metadata validity. `recover ID`
+  verifies and selects a retained tree. `recover auto` tries the prior tree
+  and otherwise uses `recover safe` semantics. The latter creates an empty
+  component selection without consulting damaged import catalogues. These
+  commands recover components on a bootable OS. Independent boot recovery
+  still requires protected media.
+
+The base signing key is generated for the image in a private temporary
+directory, signs the base catalogue and disposable acceptance data, and is
+discarded. Only the public half is installed. This binds components to a
+specific build. It is not an owner update authority, a secure boot chain or
+a reproducible release key. Rebuilds require revalidation of trust and prior
+generations. A production key rollover process remains outside this VM test.

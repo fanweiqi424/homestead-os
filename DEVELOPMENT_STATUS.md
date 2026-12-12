@@ -9,10 +9,11 @@ and pushes to this development branch. Keep `main` and the recovery resources in
    projection, ASan/UBSan, 34 QEMU checks and three full VM inventory schema
    validations passed. See [migration evidence](docs/NATIVE-MIGRATION.md).
 2. Core infrastructure. Signed catalogue and resolver (`610656b`), verified active
-   capabilities, transactional install/update/remove/import, rollback and the
-   fail-closed future authorization interface pass Linux fixture tests. See
-   [Core](docs/CORE.md). Next integrate hardware profiles, first boot, development
-   tools, services, configuration and recovery, then run the guest checks.
+   capabilities and transaction engine (`94e4bf9`), signed profiles, first boot,
+   service and configuration management, and component recovery passed 56
+   fixture/workflow tests and 44 engineering guest checks. The Pilot interface
+   denies all requests. See [Core](docs/CORE.md). Next verify the optional
+   toolchain and a guest rebuild of the native runtime.
 3. Consolidation. Build and measure an isolated Python-free Core, keeping
    scientific software separately available and preserving the builder.
 

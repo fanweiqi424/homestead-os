@@ -76,6 +76,8 @@ pub struct Manifest {
     pub kernel: Option<String>,
     #[serde(default)]
     pub modules: Vec<String>,
+    #[serde(default)]
+    pub settings: BTreeMap<String, Vec<String>>,
 }
 fn unique_valid(v: &[String], check: impl Fn(&str) -> bool) -> bool {
     v.len() <= 256
@@ -131,7 +133,17 @@ impl Manifest {
                     && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
             })
             || !unique_valid(&self.pci_ids, pci_id)
-            || !unique_valid(&self.modules, token)
+            || !unique_valid(&self.modules, |s| token(s) && !s.contains('.'))
+            || self.settings.len() > 128
+            || self.settings.iter().any(|(k, v)| {
+                !crate::managed::valid_setting(k)
+                    || v.is_empty()
+                    || !unique_valid(v, crate::managed::valid_value)
+            })
+            || (self.kind == "profile"
+                && (self.name == "auto"
+                    || self.name == "safe"
+                    || (self.pci_ids.is_empty() && self.cpu_flags.is_empty())))
             || self
                 .kernel
                 .as_ref()

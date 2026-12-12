@@ -256,6 +256,8 @@ def main():
                 configured = config_values(config.read_text())
                 if configured.get("BR2_PACKAGE_HOMESTEAD_HARDWARE") != "y":
                     raise RuntimeError("Native hardware package not selected; check Rust and toolchain support")
+                if configured.get("BR2_PACKAGE_HOMESTEAD_CORE") != "y":
+                    raise RuntimeError("Native Core package not selected")
                 previous = config_values(original)
                 for key in AUTH_KEYS:
                     if key in previous and configured.get(key, "n") != previous[key]:
@@ -267,8 +269,8 @@ def main():
             # Cached dependencies only. Missing source archives must fail, not download.
             no_download = [f"BR2_{x}=/bin/false" for x in ("WGET", "GIT", "SVN", "HG", "BZR", "CVS", "SCP")]
             # Local package input may change without a version bump. Rebuild only it.
-            run_logged(["make", external, "homestead-hardware-dirclean"], source, log, env)
-            run_logged(["make", external, f"-j{recipe['jobs']}", *no_download, "homestead-hardware"], source, log, env)
+            run_logged(["make", external, "homestead-hardware-dirclean", "homestead-core-dirclean"], source, log, env)
+            run_logged(["make", external, f"-j{recipe['jobs']}", *no_download, "homestead-core"], source, log, env)
             target = source / "output/target"
             native = target / "usr/bin/homestead-hardware"
             with native.open("rb") as binary:
@@ -278,6 +280,10 @@ def main():
             dynamic = subprocess.check_output(["readelf", "-d", native], text=True)
             if "libpython" in dynamic.lower():
                 raise RuntimeError("Unexpected Python linkage in native collector")
+            core_binary = target / "usr/bin/homestead-core"
+            core_dynamic = subprocess.check_output(["readelf", "-d", core_binary], text=True)
+            if "libpython" in core_dynamic.lower() or "libcrypto.so.3" not in core_dynamic:
+                raise RuntimeError("Unexpected Core linkage")
             # Buildroot overlays do not remove stale files automatically. Remove
             # only the retired, project-owned collector; never touch checkpoints.
             legacy = target / "usr/lib/homestead/hardware.py"
@@ -290,6 +296,7 @@ def main():
             images = source / "output/images"
             result = {"revision": args.revision, "build": "passed", "jobs": recipe["jobs"],
                       "authentication_preserved": True,
+                      "core_libraries": re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", core_dynamic),
                       "collector_libraries": re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dynamic),
                       "images": {n: digest(images / n) for n in ("bzImage", "rootfs.ext2")}}
             (state / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -327,13 +334,27 @@ def main():
                         f"write {service} /etc/systemd/system/homestead-smoke.service",
                         f"write {timer} /etc/systemd/system/homestead-smoke.timer",
                         "symlink /etc/systemd/system/timers.target.wants/homestead-smoke.timer ../homestead-smoke.timer"]
+            verify = [(destination, guest),
+                      ("/etc/systemd/system/homestead-smoke.service", service),
+                      ("/etc/systemd/system/homestead-smoke.timer", timer)]
+            if args.action == "test-image":
+                build = source / "output/build/homestead-core-0.1.0"
+                binary = build / "target/x86_64-unknown-linux-gnu/release/homestead-check"
+                commands.extend([f"write {binary} /usr/lib/homestead-check", "mkdir /usr/lib/homestead-fixture"])
+                verify.append(("/usr/lib/homestead-check", binary))
+                for sub in ("manifests", "objects"):
+                    parent = "/usr/lib/homestead-fixture/" + sub
+                    commands.append("mkdir " + parent)
+                    for item in sorted((build / "qa" / sub).iterdir()):
+                        if not re.fullmatch(r"[a-zA-Z0-9_.@-]+", item.name) or item.is_symlink():
+                            raise ValueError("Invalid QA payload")
+                        commands.append(f"write {item} {parent}/{item.name}")
+                        verify.append((parent + "/" + item.name, item))
             command_file = run / "debugfs.commands"
             command_file.write_text("\n".join(commands) + "\n")
             run_logged(["debugfs", "-w", "-f", str(command_file), str(run / "rootfs.ext2")], source, run / "prepare.log")
             # debugfs may report command errors with exit code zero; verify contents.
-            for target, expected in ((destination, guest),
-                                     ("/etc/systemd/system/homestead-smoke.service", service),
-                                     ("/etc/systemd/system/homestead-smoke.timer", timer)):
+            for target, expected in verify:
                 r = subprocess.run(["debugfs", "-R", "cat " + target, str(run / "rootfs.ext2")], capture_output=True)
                 if r.stdout != expected.read_bytes():
                     raise RuntimeError("Disposable test injection failed")

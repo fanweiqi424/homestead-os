@@ -2,6 +2,24 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Core integration, 2026-12-12
+
+`python3 scripts/homestead.py native-test --docker-context desktop-linux`
+passed 56 cases, the four Core and one collector Rust tests, ASan/UBSan
+and schema validation. New cases cover signed configuration constraints,
+ambiguous profiles, missing modules, changed hardware, rollback after
+activation failure and recovery with a damaged pointer or base catalogue.
+`python3 scripts/homestead.py build --docker-context desktop-linux` passed
+with authentication preserved. `python3 scripts/homestead.py smoke --docker-context desktop-linux --revision 1c20cedf9d2021132de929e3ccb2dac1aa07bb045b2a6b28700637e53a694f2b`
+passed 44 checks and three schema validations on QEMU HVF. The additional
+ten checks exercised first boot, built-in virtio drivers, unprivileged query
+and denied mutation, signed local import, dependency deduplication, dynamic
+user service execution, configuration, update, rollback, removal and recovery.
+The test binary and synthetic signed catalogue were injected only into the
+disposable disk. VM lifetime was 67.19 s with clean shutdown. Report retained
+privately in `.artifacts/vm-1797037764364643000`. No physical firmware or
+loadable hardware driver behavior was inferred.
+
 ## Generation and rollback tests, 2026-12-12
 
 `python3 scripts/homestead.py native-test --docker-context desktop-linux`

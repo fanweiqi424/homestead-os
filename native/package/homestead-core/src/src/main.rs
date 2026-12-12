@@ -3,6 +3,8 @@ mod auth;
 mod catalogue;
 mod crypto;
 mod hardware;
+mod managed;
+mod profile;
 mod store;
 
 use catalogue::{Catalogue, Hardware, Names};
@@ -75,9 +77,13 @@ impl Context {
         })
     }
 
-    fn catalogue(&self) -> Result<Catalogue> {
+    fn base_catalogue(&self) -> Result<Catalogue> {
         let mut cat = Catalogue::default();
         cat.load(&self.base.join("catalogue"), &self.keys)?;
+        Ok(cat)
+    }
+    fn catalogue(&self) -> Result<Catalogue> {
+        let mut cat = self.base_catalogue()?;
         let local = self.state.join("catalogue");
         if local.try_exists()? {
             store::checked_dir(&local)?;
@@ -122,7 +128,15 @@ fn run(mut args: Vec<String>) -> Result<Value> {
     let ctx = Context::new(root)?;
     let hw = Hardware::detect(&ctx.root)?;
     match action.as_str() {
-        "first-boot" if args.is_empty() => return ctx.change(&action, &args, &hw),
+        "first-boot" if args.is_empty() => return ctx.first_boot(&hw),
+        "profile" => return ctx.profile(&args, &hw),
+        "config" => return ctx.config(&args, &hw),
+        "service" => return ctx.service(&args, &hw),
+        "history" if args.is_empty() => return ctx.history(&hw),
+        "recover" if args.len() == 1 => {
+            let _lock = ctx.lock(auth::Operation::Recovery)?;
+            return ctx.recover_locked(&args[0], &hw);
+        }
         "install" | "remove" | "update" if !args.is_empty() => {
             return ctx.change(&action, &args, &hw)
         }

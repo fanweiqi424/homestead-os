@@ -1,0 +1,20 @@
+[Unit]
+Description=Verify Homestead components and select hardware profile
+After=local-fs.target systemd-udev-trigger.service
+Before=multi-user.target
+ConditionPathExists=/usr/bin/homestead-core
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/homestead-core first-boot
+RemainAfterExit=yes
+TimeoutStartSec=180
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

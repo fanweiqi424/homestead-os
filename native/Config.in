@@ -1,1 +1,2 @@
 source "$BR2_EXTERNAL_HOMESTEAD_PATH/package/homestead-hardware/Config.in"
+source "$BR2_EXTERNAL_HOMESTEAD_PATH/package/homestead-core/Config.in"

@@ -1,0 +1,26 @@
+[Unit]
+Description=Homestead component service %i
+After=local-fs.target
+ConditionFileIsExecutable=/var/lib/homestead/current/tree/services/%i
+
+[Service]
+Type=exec
+DynamicUser=yes
+EnvironmentFile=-/var/lib/homestead/current/config/%i.env
+ExecStart=/var/lib/homestead/current/tree/services/%i
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+TimeoutStartSec=15
+TimeoutStopSec=10

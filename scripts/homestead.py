@@ -129,6 +129,9 @@ def sparse_export(reader, destination):
 
 EXPECTED_SMOKE_CHECKS = frozenset(['offline_profile', 'test_profile', 'multi_user', 'zero_failed_services', 'postgresql', 'import_numpy', 'import_scipy', 'import_sympy', 'import_fastapi', 'import_pydantic', 'import_cryptography', 'import_psutil', 'import_argon2', 'numerical_solve', 'cgroup_v2', 'unprivileged_bpf_disabled', 'hardware_root_exit', 'hardware_schema', 'hardware_cpu_count', 'hardware_memory_capacity', 'hardware_pci', 'hardware_storage', 'hardware_offline_network', 'hardware_virtual_machine', 'hardware_tool_availability', 'hardware_unprivileged_exit', 'hardware_unprivileged_shape', 'hardware_unprivileged_cpu', 'hardware_unprivileged_memory', 'hardware_native_elf', 'hardware_no_legacy_python'])
 
+CORE_CHECKS = {"core_first_boot", "core_driver", "core_unprivileged", "core_install",
+               "core_service", "core_config", "core_update", "core_rollback", "core_remove", "core_recovery"}
+EXPECTED_SMOKE_CHECKS |= CORE_CHECKS
 EXPECTED_SMOKE_CHECKS |= {"hardware_diagnostics", "hardware_storage_metadata", "hardware_vm_diagnostic"}
 
 
@@ -154,7 +157,9 @@ def parse_smoke(output, returncode):
         details = reports[0].get("hardware", {}).get("tools", {}) if reports else {}
         probes = [k for k in ("lscpu", "lsblk", "findmnt", "lspci", "numactl", "lstopo-no-graphics",
                               "ip", "systemd-detect-virt") if k in details and details[k].get("status") != "ok"]
-        raise RuntimeError(f"VM smoke failed: exit={returncode}, reports={len(reports)}, failed_checks={failed}, failed_probes={probes}, power_down={'Power down' in output}")
+        codes = [v for k in ("core_error", "core_code", "error_type") if reports and
+                 isinstance(v := reports[0].get(k), str) and re.fullmatch(r"[a-zA-Z_]{1,64}", v)]
+        raise RuntimeError(f"VM smoke failed: diagnostics={codes}, exit={returncode}, reports={len(reports)}, failed_checks={failed}, failed_probes={probes}, power_down={'Power down' in output}")
     return reports[0]
 
 

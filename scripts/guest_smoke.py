@@ -105,7 +105,13 @@ def main():
     checks["cgroup_v2"] = Path("/sys/fs/cgroup/cgroup.controllers").is_file()
     checks["unprivileged_bpf_disabled"] = Path("/proc/sys/kernel/unprivileged_bpf_disabled").read_text().strip() in {"1", "2"}
     hardware = hardware_checks(checks)
-    return {"schema_version": 1, "passed": all(checks.values()), "checks": checks, "hardware": hardware}
+    core = command(["/usr/lib/homestead-check"], timeout=120)
+    detail = json.loads(core.stdout)
+    checks.update(detail["checks"])
+    diagnostic = [l for l in core.stderr.splitlines() if l.startswith("CORE_ERROR ")]
+    return {"schema_version": 1, "passed": all(checks.values()) and core.returncode == 0,
+            "checks": checks, "hardware": hardware, "core_error": detail["error"],
+            "core_code": diagnostic[0].split(" ")[1] if diagnostic else None}
 
 
 if __name__ == "__main__":

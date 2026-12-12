@@ -271,3 +271,109 @@ class TransactionTests(CoreFixture):
         self.current.unlink()
         self.current.symlink_to("../../anything")
         self.call("status", error="invalid_pointer")
+
+
+class ManagementTests(CoreFixture):
+    def profile_catalogue(self):
+        modules = self.root / "usr/lib/modules/6.12.27-homestead"
+        modules.mkdir(parents=True)
+        (modules / "modules.builtin").write_text("kernel/block/virtio_blk.ko\n")
+        (modules / "modules.dep").write_text("kernel/drivers/virtio-pci.ko.xz:\n")
+        self.add("fw", kind="firmware", pci_ids=["1af4:1001"], kernel="6.12.27-homestead",
+                 payload={"firmware/homestead-test.bin": b"synthetic fixture only"})
+        self.add("virtio", kind="driver", kernel="6.12.27-homestead", modules=["virtio_blk", "virtio_pci"],
+                 pci_ids=["1af4:1001"], dependencies=["fw@1.0.0"])
+        self.add("vm", kind="profile", pci_ids=["1af4:1001"], dependencies=["virtio@1.0.0"])
+        return modules
+
+    def test_profiles_load_builtin_and_compatible_modules_only(self):
+        self.profile_catalogue()
+        boot = self.call("first-boot")
+        result = self.call("profile")
+        self.assertEqual(result["profile"], "vm@1.0.0")
+        self.assertEqual(result["built_in"], ["virtio_blk"])
+        self.assertEqual(result["loadable"], ["virtio_pci"])
+        self.assertEqual(result["firmware"], ["fw@1.0.0"])
+        self.assertFalse(self.call("first-boot")["changed"])
+        self.call("profile", "safe")
+        self.assertEqual(self.call("profile")["profile"], "safe")
+        self.call("install", "virtio", error="use_profile")
+        self.call("recover", boot["generation"])
+        self.assertEqual(self.call("profile")["profile"], "vm@1.0.0")
+
+    def test_loss_of_hardware_or_missing_driver_falls_back_without_deleting_history(self):
+        modules = self.profile_catalogue()
+        original = self.call("first-boot")["generation"]
+        self.hardware(devices=[])
+        self.call("first-boot")
+        self.assertEqual(self.call("profile")["profile"], "safe")
+        self.assertIn(original, self.call("history")["generations"])
+        self.call("recover", original, error="incompatible_hardware")
+        self.hardware()
+        (modules / "modules.dep").write_text("")
+        self.call("profile", "auto", error="driver_unavailable")
+        self.assertEqual(self.call("profile")["profile"], "safe")
+
+    def test_ambiguous_first_boot_does_not_guess(self):
+        self.profile_catalogue()
+        self.add("second", kind="profile", cpu_flags=["sse2"])
+        self.call("first-boot")
+        self.assertEqual(self.call("profile")["profile"], "safe")
+        self.call("profile", "vm")
+        self.assertEqual(self.call("profile")["profile"], "vm@1.0.0")
+
+    def test_unknown_or_damaged_catalogue_does_not_block_safe_boot(self):
+        path = self.add("bad")
+        path.write_bytes(b"broken")
+        self.call("first-boot")
+        self.assertEqual(self.call("verify")["plan"]["order"], [])
+
+    def test_recover_previous_and_safe_from_invalid_active_pointer(self):
+        self.add("a")
+        first = self.call("first-boot")["generation"]
+        self.call("install", "a")
+        current = self.state / "current"
+        current.unlink()
+        current.symlink_to("/other")
+        self.call("first-boot")
+        self.assertEqual(self.call("status")["receipt"]["generation"], first)
+        self.call("recover", "safe")
+        self.assertEqual(self.call("profile")["profile"], "safe")
+        self.call("recover", "../../foo", error="invalid_generation")
+
+    def test_configuration_choices_are_signed_and_rollbackable(self):
+        self.add("camera", kind="configuration", settings={"policy": ["manual", "auto"]})
+        self.call("first-boot")
+        self.call("install", "camera")
+        self.assertEqual(self.call("config", "camera")["configuration"], {"policy": "manual"})
+        self.call("config", "camera", "policy", "$(bad)", error="setting_not_allowed")
+        self.call("config", "camera", "unknown", "auto", error="unknown_setting")
+        self.call("config", "camera", "policy", "auto")
+        env = self.state / "current/config/camera.env"
+        self.assertEqual(env.read_text(), "HOMESTEAD_POLICY=auto\n")
+        self.call("remove", "camera", error="reset_setting_first")
+        self.call("rollback")
+        self.assertEqual(env.read_text(), "HOMESTEAD_POLICY=manual\n")
+        env.chmod(0o644)
+        env.write_text("HOMESTEAD_POLICY=auto\n")
+        self.call("verify", error="config_mismatch")
+
+    def test_managed_service_start_failure_restores_prior_generation(self):
+        self.add("demo", kind="service", payload={"services/demo": b"fixture"})
+        self.call("first-boot")
+        before = self.call("install", "demo")["generation"]
+        self.call("service", "start", "systemd-networkd", error="unmanaged_service")
+        (self.root / "fail-start").touch()
+        self.call("service", "enable", "demo", error="service_failed")
+        self.assertEqual(self.call("verify")["receipt"]["generation"], before)
+        (self.root / "fail-start").unlink()
+        self.call("service", "enable", "demo")
+        self.assertTrue(self.call("service", "status", "demo")["running"])
+        self.call("remove", "demo", error="disable_service_first")
+        self.call("service", "stop", "demo")
+        self.assertFalse(self.call("service", "status", "demo")["running"])
+        self.call("first-boot")
+        self.assertTrue(self.call("service", "status", "demo")["running"])
+        self.call("service", "disable", "demo")
+        self.assertFalse(self.call("service", "status", "demo")["running"])
+        self.call("remove", "demo")

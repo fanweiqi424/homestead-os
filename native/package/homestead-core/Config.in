@@ -1,0 +1,11 @@
+config BR2_PACKAGE_HOMESTEAD_CORE
+	bool "homestead-core"
+	depends on BR2_x86_64 && BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_INIT_SYSTEMD && BR2_PACKAGE_HOMESTEAD_HARDWARE
+	select BR2_PACKAGE_OPENSSL
+	select BR2_PACKAGE_OPENSSL_FORCE_LIBOPENSSL
+	select BR2_PACKAGE_KMOD
+	select BR2_PACKAGE_KMOD_TOOLS
+	help
+	  Signed local components, hardware profiles, first-boot configuration,
+	  systemd service management and generation-based recovery.
