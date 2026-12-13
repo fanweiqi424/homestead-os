@@ -13,7 +13,7 @@
       {"type":"object","additionalProperties":false,"required":["kind","model","runner_sha256"],
        "properties":{"kind":{"const":"local"},"model":{"$ref":"#/$defs/model"},"runner_sha256":{"$ref":"#/$defs/digest"}}},
       {"type":"object","additionalProperties":false,"required":["kind","model","endpoint"],
-       "properties":{"kind":{"const":"api"},"model":{"$ref":"#/$defs/model"},"endpoint":{"type":"string","pattern":"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9][A-Za-z0-9_-]{0,63})+$","maxLength":518}}}
+       "properties":{"kind":{"const":"api"},"model":{"$ref":"#/$defs/model"},"ca_sha256":{"$ref":"#/$defs/digest"},"endpoint":{"type":"string","pattern":"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9][A-Za-z0-9_-]{0,63})+$","maxLength":518}}}
     ]},
     "policy":{"type":"object","additionalProperties":false,"required":["schema","adapter","permissions","max_steps","ttl_seconds"],
       "properties":{"schema":{"const":1},"adapter":{"$ref":"#/$defs/adapter"},

@@ -136,13 +136,17 @@ def native_test(args):
     print("Native tests, C++ ASan/UBSan and fixture schema validation passed")
 
 
-def qemu_command(directory, accel, sdk=False, cycle=0):
+def qemu_command(directory, accel, sdk=False, cycle=0, suite=None):
     cmd = ["qemu-system-x86_64", "-M", "pc", "-accel", accel,
             "-cpu", "host" if accel in {"hvf", "kvm"} else "max", "-smp", "4", "-m", "4096",
             "-kernel", str(directory / "bzImage"),
             "-drive", f"file={directory / 'rootfs.ext2'},if=virtio,format=raw,snapshot=on",
             "-append", "rootwait root=/dev/vda console=ttyS0 homestead.profile=offline-vm homestead.test=1",
             "-nic", "none", "-nographic", "-monitor", "none", "-no-reboot"]
+    if suite:
+        if suite not in QA_CHECKS or cycle or sdk:
+            raise ValueError("Invalid isolated test suite")
+        cmd[cmd.index("-append") + 1] += " homestead.suite=" + suite
     if cycle:
         if cycle not in (1, 2, 3) or sdk:
             raise ValueError("Invalid recovery cycle")
@@ -182,6 +186,36 @@ EXPECTED_SMOKE_CHECKS |= {"hardware_diagnostics", "hardware_storage_metadata", "
 
 
 SDK_CHECKS = {"sdk_install", "sdk_import", "sdk_rebuild", "sdk_detached", "sdk_shared_payload", "sdk_restored"}
+
+QA_CHECKS = {
+    "pilot": {"pilot_inert", "pilot_owner", "pilot_ask", "pilot_autonomous", "pilot_shared_tools",
+              "pilot_deny", "pilot_forgery", "pilot_manual", "pilot_blocked", "pilot_cancel",
+              "pilot_removal", "pilot_interruption", "pilot_resume", "pilot_api_consent",
+              "pilot_api", "pilot_unplug", "pilot_audit", "pilot_healthy"},
+}
+
+
+def parse_qa(output, returncode, suite):
+    parts = output.split("HOMESTEAD_QA ")
+    if len(parts) != 2 or returncode or "Power down" not in parts[1]:
+        raise RuntimeError(f"Incomplete {suite} test, exit={returncode}, reports={len(parts)-1}")
+    result, _ = json.JSONDecoder().raw_decode(parts[1])
+    checks = result.get("checks") if isinstance(result, dict) else None
+    if (not isinstance(checks, dict) or result.get("suite") != suite or result.get("passed") is not True
+            or result.get("error") is not None or set(checks) != QA_CHECKS[suite]
+            or not all(v is True for v in checks.values())):
+        codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)[-4:]
+        if isinstance(result, dict) and re.fullmatch(r"[a-z_]{1,64}", str(result.get("error"))):
+            codes.append(result["error"])
+        completed = sorted(k for k in QA_CHECKS[suite] if isinstance(checks, dict) and checks.get(k) is True)
+        raise RuntimeError(f"{suite} test failed, codes={codes}, completed={completed}")
+    report = dict(suite=suite, checks=checks, passed=True)
+    if suite == "pilot":
+        ms = re.findall(r"HOMESTEAD_REVOKE_MS ([0-9]{1,5})\b", output)
+        if len(ms) != 1 or int(ms[0]) >= 3000:
+            raise RuntimeError("Missing or excessive removal latency")
+        report["removal_ms"] = int(ms[0])
+    return report
 
 
 MINIMAL_CHECKS = (frozenset(k for k in EXPECTED_SMOKE_CHECKS
@@ -365,7 +399,7 @@ def export_installation(args, revision):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test"])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -378,6 +412,8 @@ def main():
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
+    if args.action in QA_CHECKS and args.profile != "core":
+        p.error("Isolated QA requires Core")
     if ((args.action == "export" and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
             (args.action != "export" and args.boot_id is not None)):
         p.error("export requires --boot-id NNN")
@@ -387,7 +423,7 @@ def main():
         p.error("cycle automatically performs three boots")
     if args.sdk and args.action != "smoke":
         p.error("--sdk requires smoke")
-    if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export"} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
+    if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export", *QA_CHECKS} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
         p.error("--revision requires smoke, benchmark, cycle, export or sdk and a complete input digest")
     if args.action in {"native-test", "fmt", "lock", "sdk-test"}:
         return native_test(args)
@@ -439,7 +475,7 @@ def main():
         report = boot(args, directory, revision, parse_benchmark if bench else parse_smoke, phase)
         filename = "report.json" if not index else f"report-{index + 1}.json"
         (directory / filename).write_text(json.dumps(report, indent=2) + "\n")
-        if bench or cycle:
+        if bench or cycle or args.action in QA_CHECKS:
             print(json.dumps(report), flush=True)
         else:
             print(f"Passed {len(report['checks'])} checks and {report['validated_inventories']} inventories "
@@ -457,14 +493,15 @@ def boot(args, directory, revision, parse, phase=0):
     print(f"Booting disposable VM with {args.accel}, timeout {args.timeout}s", flush=True)
     started = time.monotonic()
     try:
-        result = subprocess.run(qemu_command(directory, args.accel, args.sdk, phase), stdin=subprocess.DEVNULL,
+        suite = args.action if args.action in QA_CHECKS else None
+        result = subprocess.run(qemu_command(directory, args.accel, args.sdk, phase, suite), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=args.timeout)
     except subprocess.TimeoutExpired:
         raise RuntimeError("VM timeout; disposable QEMU process stopped, test failed") from None
     output = result.stdout.decode(errors="replace")
-    report = (parse_cycle(output, result.returncode, phase) if phase else parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
+    report = (parse_qa(output, result.returncode, suite) if suite else parse_cycle(output, result.returncode, phase) if phase else parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
               if parse is parse_smoke else parse(output, result.returncode))
-    if not phase and parse is parse_smoke:
+    if not phase and not suite and parse is parse_smoke:
         inventories = output.split("HOMESTEAD_INVENTORY ")[1:]
         if len(inventories) != 3:
             raise RuntimeError("Expected root, diagnostic and unprivileged inventories")

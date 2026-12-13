@@ -11,10 +11,11 @@ the local owner instructions in `AGENTS.md` out of Git. Follow the evidence
 in [STATUS](docs/STATUS.md) and stop before Phase 5.
 
 1. Phase 2 accepted on the existing Core image. Verified `boot-003` stays
-   private. GitHub confirmed the development branch through `b839dd9`.
-2. Implement Pilot with simulated Covenant challenge and removal, a separate
-   enforcement boundary, per-tool policy, isolated adapters, cancellation,
-   durable tasks and auditable results. No physical devices or paid calls.
+   private. GitHub confirmed the development branch through `54da5b2`.
+2. [Pilot](docs/PILOT.md) authorization and enforcement passed the initial
+   13-check offline VM suite, including simulated Covenant disconnect and
+   termination of an isolated model process tree. Validate the expanded
+   interruption and loopback HTTPS suite. No physical devices or paid calls.
 3. Exercise owner allocations, encrypted storage, verified boot and recovery
    on disposable VM media. Test isolation, audit, integrity and firewall
    enforcement. Keep physical deployment and owner keys outside the work.

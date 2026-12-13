@@ -26,6 +26,7 @@ python3 scripts/homestead.py sync
 python3 scripts/homestead.py build
 python3 scripts/homestead.py smoke
 python3 scripts/homestead.py cycle
+python3 scripts/homestead.py pilot --timeout 360
 python3 scripts/homestead.py benchmark --runs 3
 
 # Optional SDK, requires the prepared engineering builder outputs
@@ -145,3 +146,12 @@ standalone Rust measurement program into a different disposable image.
 For separate SDK media, the guest rebuild and the recovery cycle, see
 [development tools](DEVELOPMENT-TOOLS.md). See [native migration](NATIVE-MIGRATION.md)
 for discovery methodology and results.
+
+The [Pilot suite](PILOT.md) uses the same isolated profile and no NIC.
+It injects a synthetic local runner, Covenant simulator and single-use
+loopback provider into disposable QA media. The owner CLI and model
+workers ship without a signing key, configured model or API credential.
+The VM success marker requires every check and a clean power-down. The
+three-second removal limit includes polling the persisted terminal state
+and checking that the model and its child have exited. It is a VM test
+bound, not a physical device latency guarantee.

@@ -4,8 +4,12 @@ use crate::{crypto, fail, private, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
-    os::unix::{io::AsRawFd, net::UnixStream},
-    path::Path,
+    os::unix::{
+        fs::{FileTypeExt, MetadataExt},
+        io::AsRawFd,
+        net::UnixStream,
+    },
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -38,6 +42,7 @@ pub struct Challenge {
 
 pub struct Device {
     channel: UnixStream,
+    endpoint: Option<(PathBuf, u64, u64)>,
     key: [u8; 32],
     session: String,
     policy: String,
@@ -57,6 +62,10 @@ impl Device {
     ) -> Result<Self> {
         private::directory(pin.parent().ok_or("invalid_path")?, 0, false)?;
         private::directory(socket.parent().ok_or("invalid_path")?, 0, true)?;
+        let meta = std::fs::symlink_metadata(socket)?;
+        if !meta.file_type().is_socket() || meta.uid() != 0 {
+            return fail("untrusted_device_peer");
+        }
         let key = private::limited(private::regular(pin, 0, false)?, 32)?
             .try_into()
             .map_err(|_| "invalid_device_key")?;
@@ -82,7 +91,10 @@ impl Device {
         {
             return fail("untrusted_device_peer");
         }
-        Self::start(channel, key, policy, task, seconds)
+        let mut device = Self::start(channel, key, policy, task, seconds)?;
+        device.endpoint = Some((socket.to_path_buf(), meta.dev(), meta.ino()));
+        device.check()?;
+        Ok(device)
     }
 
     fn start(
@@ -98,6 +110,7 @@ impl Device {
         channel.set_write_timeout(Some(Duration::from_millis(PROOF_MS)))?;
         let mut dev = Self {
             channel,
+            endpoint: None,
             key,
             session: private::random()?,
             policy: policy.to_owned(),
@@ -117,6 +130,13 @@ impl Device {
     fn ready(&self) -> Result<()> {
         if self.revoked || clock_ms()? >= self.deadline {
             return fail("grant_expired");
+        }
+        if let Some((path, dev, ino)) = &self.endpoint {
+            if !std::fs::symlink_metadata(path).is_ok_and(|m| {
+                m.file_type().is_socket() && m.uid() == 0 && m.dev() == *dev && m.ino() == *ino
+            }) {
+                return fail("device_removed");
+            }
         }
         // The peer may only send exactly one signature in response to a
         // challenge. EOF, data between frames and all poll errors revoke.

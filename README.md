@@ -30,10 +30,11 @@ provides native compilers and build tools independently of Core construction.
 - [Hardware inventory and privacy](docs/HARDWARE.md)
 - [Native migration and Python comparison](docs/NATIVE-MIGRATION.md)
 - [Signed components, release trust, services and recovery](docs/CORE.md)
+- [Pilot, owner decisions and simulated Covenant sessions](docs/PILOT.md)
 
 ## Operating boundaries
 
 Keep credentials, private signing material, disk images and recovery copies
-outside Git. Configure authentication locally. Pilot has no authorization
-grant. Physical machine support, production security and full OS self-hosting
+outside Git. Configure authentication locally. Pilot ships without a provider
+or grant. Physical machine support, production security and full OS self-hosting
 require separate validation. See the local `AGENTS.md` for the agreed scope.

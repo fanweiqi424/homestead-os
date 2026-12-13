@@ -122,6 +122,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("snapshot=on", args[args.index("-drive") + 1])
         self.assertEqual(args[args.index("-cpu") + 1], "max")
 
+    def test_pilot_qa_requires_bounded_revocation_and_clean_poweroff(self):
+        cmd = host.qemu_command(Path("/vm"), "hvf", suite="pilot")
+        self.assertEqual(cmd[cmd.index("-nic") + 1], "none")
+        self.assertIn("homestead.suite=pilot", cmd[cmd.index("-append") + 1])
+        for settings in (dict(sdk=True), dict(cycle=1)):
+            with self.assertRaises(ValueError):
+                host.qemu_command(Path("/vm"), "hvf", suite="pilot", **settings)
+        payload = dict(suite="pilot", passed=True, error=None, checks=dict.fromkeys(host.QA_CHECKS["pilot"], True))
+        line = "HOMESTEAD_REVOKE_MS 271\nHOMESTEAD_QA " + json.dumps(payload) + "\nPower down"
+        self.assertEqual(host.parse_qa(line, 0, "pilot")["removal_ms"], 271)
+        for bad in (line + line, line.replace("271", "3000"), line.replace("Power down", ""),
+                    line.replace("pilot_owner", "spurious"), line.replace("true", "1"),
+                    line.replace("HOMESTEAD_REVOKE_MS", "unverified")):
+            with self.assertRaises(RuntimeError):
+                host.parse_qa(bad, 0, "pilot")
+
     def test_sdk_media_is_read_only_and_requires_guest_rebuild(self):
         cmd = host.qemu_command(Path("/vm"), "hvf", sdk=True)
         self.assertEqual(cmd.count("-drive"), 2)
@@ -198,6 +214,19 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.validate_minimal(root)
                 app.with_name("link").unlink()
+                script = root / "opt/custom"
+                script.parent.mkdir()
+                script.write_bytes(b"#!/usr/bin/env python3\n")
+                script.chmod(0o755)
+                with self.assertRaises(ValueError):
+                    builder.validate_minimal(root)
+                script.unlink()
+                for name in ("homestead-qa-provider", "homestead-local", "provider.token", "covenant.pub", "pilot.json"):
+                    item = app.with_name(name)
+                    item.touch()
+                    with self.assertRaises(ValueError):
+                        builder.validate_minimal(root)
+                    item.unlink()
             with patch.object(builder.subprocess, "check_output", return_value=b"libpython3.so"):
                 with self.assertRaises(ValueError):
                     builder.validate_minimal(root)

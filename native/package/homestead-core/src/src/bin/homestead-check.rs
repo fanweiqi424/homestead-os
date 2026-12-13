@@ -1,6 +1,10 @@
 //! Cross-built offline VM acceptance binary. Never installed in the shipping root.
+#[path = "homestead-check/pilot.rs"]
+mod pilot;
 #[path = "homestead-check/recovery.rs"]
 mod recovery;
+#[path = "../simulation.rs"]
+mod simulation;
 #[path = "homestead-check/smoke.rs"]
 mod smoke;
 use serde_json::{json, Value};
@@ -186,6 +190,12 @@ fn integration(checks: &mut Checks) -> Result<()> {
 }
 
 fn main() {
+    if env::args().next().as_deref() == Some("/usr/libexec/homestead-local") {
+        if pilot::model().is_err() {
+            process::exit(1);
+        }
+        return;
+    }
     if env::args()
         .next()
         .as_deref()
@@ -203,6 +213,25 @@ fn main() {
         process::exit(2);
     }
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    if cmdline
+        .split_whitespace()
+        .any(|s| s == "homestead.suite=pilot")
+    {
+        if !cmdline
+            .split_whitespace()
+            .any(|s| s == "homestead.profile=offline-vm")
+        {
+            process::exit(2);
+        }
+        let mut checks = Checks::new();
+        let result = pilot::run(&mut checks);
+        println!(
+            "HOMESTEAD_QA {}",
+            json!({"suite":"pilot","checks":checks,"passed":result.is_ok(),"error":result.err()})
+        );
+        let _ = Command::new("systemctl").arg("poweroff").status();
+        return;
+    }
     if let Some(phase) = cmdline
         .split_whitespace()
         .find_map(|s| s.strip_prefix("homestead.cycle="))

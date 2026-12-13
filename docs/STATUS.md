@@ -19,6 +19,35 @@ and observed revocation after disconnect. The audit test detected edits
 and truncation against a separate head. This step covered the primitives.
 It did not run a model or establish guest process termination.
 
+The interface commit is `b6d1564`. The following [broker and adapters](PILOT.md)
+use the same offline Rust libraries and the cached Buildroot curl 8.23.0
+archive. Its SHA-256 matched the pinned Buildroot libcurl hash. The package
+declares the curl license and OpenSSL backend. Core disables proxy, cookie
+and extra-protocol options. The builder reported systemd +SECCOMP, -TPM2
+and -BPF_FRAMEWORK. The adapter parser, stale writes, changed publication
+hashes, linked files and sandbox arguments passed Linux tests. The host
+workflow suite passed 22 cases including malformed or incomplete guest QA
+results, removal latency limits and no-network checks.
+
+The first integrated build (`088629fd` input prefix) preserved authentication,
+passed the Python-free scan of 386 ELF files and occupied 99,299,328 bytes
+excluding ext4 overhead. `pilot --timeout 360` confirmed the default deny
+and owner gates, then failed before the first model operation. An isolated
+reproduction using the same transient service properties with `/usr/bin/true`
+failed with 226/NAMESPACE. The guest journal identified a failed mount of
+`/dev/mqueue`. The generated Linux configuration lacked POSIX message queues.
+The fix enables `CONFIG_POSIX_MQUEUE` and retains `PrivateIPC=yes`.
+
+The rebuilt input `e0bcbd0bf4eaaccd2b6c8867cf7818953c95a7088d254d7eaa1d06a3ecb9c5e0`
+passed the Core build and the 383-ELF scan. Installed files occupied 99,504,128
+bytes excluding filesystem overhead. `pilot --timeout 360 --revision <input>`
+passed all 13 original checks in 41.05 seconds under HVF. Simulated Covenant
+disconnect stopped the in-flight model and its child in 58 ms in this run.
+The private report is in `.artifacts/vm-1797128264871454000`. The following
+expanded suite adds controller loss, explicit resume, API consent, loopback
+HTTPS and simulated device unlink while the connection remains open. Those
+five checks need a new integrated build. Native and host tests passed again.
+
 ## Resume and Phase 2 acceptance, 2026-12-13
 
 Resumed at `ce6ca3d` on `dev/native-rewrite` after the thread-store conflict.

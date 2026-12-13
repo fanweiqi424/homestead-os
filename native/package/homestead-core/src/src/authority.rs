@@ -44,6 +44,8 @@ pub enum Adapter {
     Api {
         model: String,
         endpoint: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ca_sha256: Option<String>,
     },
 }
 
@@ -66,6 +68,33 @@ pub struct Task {
     pub tools: Vec<Tool>,
     #[serde(default)]
     pub allow_api: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Invocation {
+    pub project: String,
+    pub action: Action,
+}
+
+pub const LOCAL_RUNNER: &str = "/usr/libexec/homestead-local";
+
+pub fn sandbox_user() -> Result<()> {
+    let status = std::fs::read_to_string("/proc/self/status")?;
+    let field = |key: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .map(str::trim)
+    };
+    if unsafe { libc::getuid() == 0 || libc::geteuid() == 0 }
+        || field("NoNewPrivs:") != Some("1")
+        || field("Seccomp:") != Some("2")
+        || field("CapEff:") != Some("0000000000000000")
+    {
+        return fail("sandbox_required");
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -139,7 +168,11 @@ impl Adapter {
             Self::Api {
                 model,
                 endpoint: url,
-            } => (model, endpoint(url)),
+                ca_sha256,
+            } => (
+                model,
+                endpoint(url) && ca_sha256.as_deref().is_none_or(private::digest),
+            ),
         };
         if !ok
             || !(1..=128).contains(&model.len())
@@ -319,6 +352,7 @@ mod tests {
         policy.adapter = Adapter::Api {
             model: "example".into(),
             endpoint: "https://example.invalid/v1/chat/completions".into(),
+            ca_sha256: None,
         };
         assert!(policy.validate(&task).is_err());
         task.allow_api = true;

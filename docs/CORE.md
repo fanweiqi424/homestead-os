@@ -82,12 +82,11 @@ and temporary test key. Release builds use fixed paths and real Linux data.
 
 The installed CLI uses fixed system locations. Mutations require both real
 and effective UID 0. No setuid launcher or arbitrary command hook is included.
-The future Covenant boundary is the Core authorization interface in
-`auth.rs`. Pilot requests always fail closed. A future independent verifier
-must bind approved keys, policies, model identity and operations to a revocable
-grant. Core must revoke grants and terminate the corresponding process groups
-on removal. Device presence cannot authenticate this grant. There is no
-device watcher or active Pilot grant in this release.
+The component mutation boundary in `auth.rs` rejects direct Pilot requests.
+The separate [Pilot broker](PILOT.md) exposes a bounded set of structured
+operations. A Covenant proof grants no authority over the catalogue,
+drivers, installed configuration or recovery commands. The simulation
+uses an authenticated, revocable session. USB presence is never consulted.
 
 - `import ABSOLUTE_BUNDLE_DIRECTORY` verifies offline signed manifests,
   copies verified objects once per digest into a temporary local catalogue,

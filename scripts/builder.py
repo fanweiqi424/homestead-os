@@ -42,23 +42,27 @@ def footprint(image):
 def validate_minimal(target):
     """Reject interpreter files, Python launchers and ELF dependencies throughout the target."""
     unwanted = {"gcc", "g++", "cmake", "make", "rustc", "cargo", "ninja", "postgres", "psql",
-                "homestead-check", "homestead-smoke.service", "postgresql.service",
+                "homestead-check", "homestead-qa-provider", "homestead-local", "homestead-fixture",
+                "homestead-smoke.service", "homestead-smoke.timer", "postgresql.service",
+                "provider.token", "covenant.pub", "pilot.json",
                 "smartd", "smartd.service", "lvm2-monitor.service", "lvm-devices-import.path"}
     elfs = 0
     for path in target.rglob("*"):
         name = path.name.lower()
         if (name in unwanted or name.endswith((".py", ".pyc", ".pyo"))
-                or name.startswith(("libpython", "python3")) or name in {"python", "pip", "pip3", "__pycache__"}):
+                or name.startswith(("libpython", "python3", "python2", "pypy")) or name in {"python", "pip", "pip3", "__pycache__"}):
             raise ValueError("Unexpected interpreter, QA or engineering file in Core")
         if path.is_symlink():
-            if "python" in path.readlink().name.lower():
+            if any(part.startswith(("python", "libpython", "pypy")) for part in str(path.readlink()).lower().split("/")):
                 raise ValueError("Unexpected Python link in Core")
             continue
-        if not path.is_file() or not path.is_relative_to(target / "usr"):
+        if not path.is_file() or name in FORBIDDEN:
+            continue
+        if not path.is_relative_to(target / "usr") and not path.stat().st_mode & 0o111 and ".so" not in name:
             continue
         with path.open("rb") as f:
             prefix = f.read(256)
-        if prefix.startswith(b"#!") and b"python" in prefix.splitlines()[0].lower():
+        if prefix.startswith(b"#!") and any(x in prefix.splitlines()[0].lower() for x in (b"python", b"pypy")):
             raise ValueError("Unexpected Python launcher in Core")
         if prefix.startswith(b"\x7fELF"):
             elfs += 1
@@ -390,6 +394,13 @@ def main():
             result["footprint"] = footprint(images / "rootfs.ext2")
             if minimal:
                 result["python_free_elfs"] = validate_minimal(target)
+                for program in ("bin/homestead-broker", "libexec/homestead-pilot", "libexec/homestead-tool"):
+                    path = target / "usr" / program
+                    if not os.access(path, os.X_OK) or path.is_symlink():
+                        raise ValueError("Missing native Pilot worker")
+                    flags = subprocess.check_output(["readelf", "-d", path])
+                    if b"BIND_NOW" not in flags or b"libpython" in flags.lower():
+                        raise ValueError("Unexpected native Pilot linkage")
             (work / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result))
             return
@@ -480,6 +491,10 @@ def main():
                       ("/etc/systemd/system/homestead-smoke.service", service),
                       ("/etc/systemd/system/homestead-smoke.timer", timer)]
             if args.action != "bench-image":
+                provider = build / "qa-provider"
+                if minimal and provider.is_file():
+                    commands.append(f"write {provider} /usr/lib/homestead-qa-provider")
+                    verify.append(("/usr/lib/homestead-qa-provider", provider))
                 if guest != binary:
                     commands.append(f"write {binary} /usr/lib/homestead-check")
                     verify.append(("/usr/lib/homestead-check", binary))

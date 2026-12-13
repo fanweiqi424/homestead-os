@@ -1,0 +1,28 @@
+[Unit]
+Description=Enforce Homestead owner delegation for task %i
+After=homestead-core.service systemd-tmpfiles-setup.service
+Requires=homestead-core.service
+ConditionKernelCommandLine=!homestead.recovery=safe
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/homestead-broker execute %i
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=full
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0
+UMask=0077
+RuntimeMaxSec=3700
+TimeoutStopSec=5
+Restart=no
+StandardOutput=null
+StandardError=null
