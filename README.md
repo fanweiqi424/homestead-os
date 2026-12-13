@@ -6,7 +6,8 @@ It targets x86-64 with Buildroot 2025.02.20, Linux 6.12.27 and systemd 256.17.
 
 ## Development
 
-Start with [development status](DEVELOPMENT_STATUS.md), the [build workflow](docs/BUILD.md)
+Start with [project knowledge](docs/knowledge/index.md),
+[development status](DEVELOPMENT_STATUS.md), the [build workflow](docs/BUILD.md)
 and the [test evidence](docs/STATUS.md). This checkout uses a non-root Docker
 builder and disposable offline QEMU images. On this workstation append
 `--docker-context desktop-linux` to each builder or VM command.

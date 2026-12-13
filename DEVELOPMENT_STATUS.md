@@ -8,7 +8,9 @@ and pushes to this development branch. Keep `main` and the recovery resources in
 The overnight session did not run. Work resumed at `ce6ca3d` with the existing
 Core validation changes, including the untracked Rust recovery tests. Keep
 the local owner instructions in `AGENTS.md` out of Git. Follow the evidence
-in [STATUS](docs/STATUS.md) and stop before Phase 5.
+in [STATUS](docs/STATUS.md) and stop before Phase 5. The
+[project index](docs/knowledge/index.md) links decisions, constraints,
+benchmarks, known defects and the development source review.
 
 1. Phase 2 accepted on the existing Core image. Verified `boot-003` stays
    private. GitHub confirmed the development branch through `54da5b2`.
@@ -64,6 +66,15 @@ in [STATUS](docs/STATUS.md) and stop before Phase 5.
 - [ ] Revalidate and publish the integrated Python-free guest.
 
 No USB presence check grants access. No private Covenant key is stored.
+
+### Phase 4 checks
+
+- [x] Encrypted workspace, owner quota changes, lock, checkpoint and restore
+  passed the 21-check security VM on `5c4a75f8`.
+- [ ] Verify measured root, damaged blocks and safe recovery on signed VM media.
+- [ ] Exercise offline firewall policy, content checks and a constrained
+  independent security assessment.
+- [ ] Rerun the integrated acceptance matrix and publish the development branch.
 
 ## Historical Python milestone
 

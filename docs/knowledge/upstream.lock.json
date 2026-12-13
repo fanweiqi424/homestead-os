@@ -1,0 +1,79 @@
+{
+  "gstack": {
+    "url": "https://github.com/garrytan/gstack",
+    "revision": "f1f2864c8d2a7c80a115edd58c04e8fde48f1249",
+    "files": {
+      "LICENSE": "e56fbb5b3d95756f3fa1cfefa24732ec79f18ece1ad08a4e79e00df57e8b198c",
+      "bin/gstack-telemetry-sync": "aedec9c61b6e307fbbd12fc6f6c821c8bb611b0f945d291bac725b473cd09e93",
+      "bin/gstack-update-check": "7c21e8c5b82fba0a785e3c87c4beef60b1ec2720d81d59558b453acd1d6f940d",
+      "package.json": "ce9a0ccd22aa1cc72c190c6cd38b5f4c6b2551f48fc00214d9ba3009eb3b12e7",
+      "review/SKILL.md": "2f1fc41aa5a91ad6d37faef9d9d7dca5df168780b519f15c5f466765d662e570",
+      "review/SKILL.md.tmpl": "d82e1a713874b8fd7a9f0db8ff26824c8441c4647e7cbce193e9a6dbfcef279d",
+      "review/checklist.md": "c136d31e23c83413488abf729891a4b3079f699b7afc7b3b1d7b486fb287d86e",
+      "review/specialists/security.md": "8e42b47bc01b1731076e663bbd3bb3dd1637a63c335c75b4a23de65a5e7f745b",
+      "setup": "3d507fbbd98cb66de7c5aed1948e2aedd958560da43636b8f8a53922ae579062"
+    }
+  },
+  "pstack": {
+    "url": "https://github.com/cursor/plugins",
+    "revision": "67f6abcbeaa4b549c30f7fd7074424b3f747dcab",
+    "files": {
+      "pstack/.cursor-plugin/plugin.json": "3e01703abde9e1449ce20e3cc89d206c75462eeed91e70518895c57c997356d4",
+      "pstack/LICENSE": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e",
+      "pstack/agents/poteto-agent.md": "369065b46c217a5898cb1a400652c3399449252f4d5dbf8937eb8d4922d3cf6b",
+      "pstack/skills/benchmark-checklist/SKILL.md": "5efd79495e3eebf3b53814861330fe812458212958f8f009492e866c329161f6",
+      "pstack/skills/blast-radius/SKILL.md": "4248d03e22365207d2e5f90c9542720f80a88a6b42fd542ef88dde3cf9f9223f",
+      "pstack/skills/create-verification-skill/SKILL.md": "d353973547bf8ad8977eca645f4cd4feaed0d32f4b43d1448f906b0a76c4d694",
+      "pstack/skills/principle-explain-the-number/SKILL.md": "e6a3f00991f4949cf18a0b5c77dd3126ca4402b8553f88c9c7905e577512676e"
+    }
+  },
+  "skills": {
+    "url": "https://github.com/mattpocock/skills",
+    "revision": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
+    "files": {
+      "LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+      "skills/engineering/code-review/SKILL.md": "034f9ad06a221478f76139f907727782a4f30514142838136761c7b5446bb06d",
+      "skills/engineering/diagnosing-bugs/SKILL.md": "849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d",
+      "skills/engineering/tdd/SKILL.md": "b180fc844c93498d5b159496f6b6a8c70c91fcf758119b3a1d3137d67c3c55de",
+      "skills/engineering/tdd/tests.md": "859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a"
+    }
+  },
+  "wiki": {
+    "url": "https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f",
+    "revision": "ac46de1ad27f92b28ac95459c782c07f6b8c964a",
+    "files": {
+      "llm-wiki.md": "dc3efe98ae62f23dd08acad13aba2e95287beb20b6bec2f4af0423557fe37401"
+    }
+  },
+  "rtk": {
+    "url": "https://github.com/rtk-ai/rtk",
+    "revision": "771733e79b5c1b654554a9344cabd14c75f32db1",
+    "files": {
+      "Cargo.toml": "fc84b11e70ced1ef2715b4615e28106e9535e0eb30698ffd5e7aa8f5a531ff15",
+      "LICENSE": "33f694a31d9f9df3e292a9413a3cdb0113fa72698e2c719f657ff6b53165dcc4",
+      "engine/LICENSE": "4e3d24d5ae066274a03b82b400b31ad057628c40911cd08aa5a19ff31787dc98",
+      "hooks/codex/README.md": "c1f3d2183c294926ffee4c18d346f51b27bb8c88ad4db4e1adb5fc57ff0489ca",
+      "install.sh": "421809b558208d823054754db0dafcbf2b47cdf1fee8b78dc7232066048dd844",
+      "src/cmds/rust/cargo_cmd.rs": "2f98b18742f1b24bb54726e9d26351b892e09c20a9816d88004d7ced73ebba55",
+      "src/core/tee.rs": "ff167e0fee82eedf2ef7c49af833061059099f93a64a9157959d6fbc9e82129b",
+      "src/core/telemetry.rs": "7a4af97295a07455c1e85384ba8728fa756828dd6bcfad117a28372ff972591f",
+      "src/core/tracking.rs": "12a26e75c5b0f5ba978e44e29d38b1f35b0d0efbe44ddca2de46cb3c6d2fd8d1",
+      "src/core/truncate.rs": "6c3ea9994eb0dbdd2f5de231f19cb375e23dbcb0695a9c046f4849e70173ff7d"
+    }
+  },
+  "caveman": {
+    "url": "https://github.com/JuliusBrussee/caveman",
+    "revision": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+    "files": {
+      ".codex/codex-sessionstart.js": "742a53ae011c8adc8cd5d4ab2dea86cb3488f003acaa034f24c04f699b1c0037",
+      "LICENSE-MIT": "5eb826cd03151bcc7cce3f80d40e87733237fedfc6c36d6908aca5fd650a0bdb",
+      "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "installer/lib/host-hooks.js": "c3f6b56329e2bcdde53a5429add69b805f7bf2d70d4e7c83b6de53592950db0f",
+      "package.json": "585d3af773d2418241cb389495b44fcc2027a32f879277df466295be19e79e03",
+      "packages/cli/src/harnesses/codex.ts": "11764c2662e6188ad2a97c7b921662443e86828337295692853ffa4f9ba2acc2",
+      "packages/cli/src/proxy-fetch.ts": "e3f57e7471de728cb0536d7803bc6dded31943c72650308ab4ddc1e954f6ce1c",
+      "skills/caveman-evidence-review/SKILL.md": "05bd896c76a41918fe7b87113dabe852117727a579a7e445891aa41391ed57c2",
+      "skills/caveman/SKILL.md": "415d43518f2b1a9498c15a445d4657117b129ee5e81b19454ce348439cc6672b"
+    }
+  }
+}

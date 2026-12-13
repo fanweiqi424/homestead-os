@@ -2,6 +2,48 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Workflow review and Phase 4 progress, 2026-12-13
+
+The [project knowledge index](knowledge/index.md) links the decisions and
+the [review of six development upstreams](knowledge/sources.md). The
+repository-local skill passed the system skill validator. No owner instruction
+changed. `python3 tools/dev/knowledge.py --cache .artifacts/review-20261213`
+verified 41 pinned files. The Core input archive contained none of the new
+workflow, knowledge or skill files. The optional host runner and full logs
+completed identical work in the [measurement](knowledge/benchmarks.md).
+
+An independent read-only review repeated those measurements. It exposed
+an export gate dependent on a staging file, an incomplete citation check
+and early exit between independent suites. Tests reproduced those gaps
+and loss of early diagnostic codes. The fixes require all additional Core
+checks regardless of staging, validate the full reviewed URLs, run all
+independent suites and retain every structured guest error code.
+`python3 -m unittest discover -s tools/dev -v` passed ten tests.
+
+The security build `7ad27fbd7940772fe69ff3c240fce9502ed73bfd42a6bd223fe8ace53792ae1c`
+passed the 384-ELF scan. `security --timeout 420` failed when the test
+helper cleared groups after switching UID. An isolated probe verified a
+LUKS2 mapping mounted with noexec, nosuid, nodev and project quotas, then
+locked it. `pilot --timeout 420` passed 14 checks, including interrupted
+controller cleanup and resume. The HTTPS task completed but its audit test
+still read the old plaintext path. The checks now share one encrypted path.
+
+On input `5c4a75f82877be1f721df9dac61c957b08e35030fa6135e74f1ff3224744bb16`,
+`security --timeout 600` passed all 21 checks under HVF in 81.35 s.
+See private report `.artifacts/vm-1797144978637863000`. Tests used an
+exclusive 256 MiB guest file, synthetic credentials and separate UIDs.
+The pilot received EDQUOT while human writes remained possible. An approved
+change allowed a 20 MiB write. Shrinking below usage, stale edits, damaged
+backup and wrong keys failed. Verified rollback retained the prior image.
+
+The [boot foundation](https://github.com/fanweiqi424/homestead-os/commit/d9d997f5acdf1d0438642a93b88b7df7c104834a)
+passed three host tests. `verified-boot --generation 4` on `5c4a75f8`
+failed during dependency collection after the verity format and verify
+steps. The loader itself is a glibc dependency. Readelf confirmed the exact
+five permitted names. The new closure test passed and rejects unexpected
+libraries. `python3 tools/dev/check.py` now passes 23 workflow, four boot
+and 15 archived tests.
+
 ## Pilot contract and authorization, 2026-12-13
 
 GitHub accepted the Phase 2 evidence commit `54da5b2`. The Phase 3

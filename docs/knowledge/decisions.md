@@ -1,0 +1,10 @@
+# Decisions and rejected approaches
+
+| Decision | Evidence and alternative considered |
+| --- | --- |
+| Keep Core native. Host tooling and optional engineering software can use Python. | [Native migration](https://github.com/fanweiqi424/homestead-os/commit/8f61ec97820f9c2a2cd3aab4416cc0d625d235a0) and [comparison](../NATIVE-MIGRATION.md). A permanent interpreter and compiler stack would expand the base image. |
+| Share verified component payloads and keep rollback possible. | [Storage and rollback](https://github.com/fanweiqi424/homestead-os/commit/ce6ca3dcaffe190fad586cd61011e99cab12ed87), [activation code](../../native/package/homestead-core/src/src/activation.rs). Copying whole generations increases storage and couples recovery to free space. |
+| Use evidence from disposable VMs and verify pristine export separately. | [Acceptance changes](https://github.com/fanweiqi424/homestead-os/commit/b839dd9efd3d452dd7b61ab9cda4100b75b7c340), [host runner](../../scripts/homestead.py). Reusing an injected guest as install media would include test controls. |
+| Bind every grant to the session, policy, task and operation. | [Authorization](https://github.com/fanweiqi424/homestead-os/commit/b6d156420be0f9c14bdf7513bd7f2b3202422fbf), [broker isolation](https://github.com/fanweiqi424/homestead-os/commit/d32c7f74f32f485d4604f6e688dfab72dab512a7). Presence alone grants nothing. Model-supplied approval and direct root execution are forbidden. |
+| Enforce owner allocations in the kernel and encrypt persistent task state. | [Workspace implementation](https://github.com/fanweiqi424/homestead-os/commit/2b863c1a6ed15da45b117f183d22ada011500799), [limits](../../native/package/homestead-core/src/src/bin/homestead-security/quota.rs). A software counter alone cannot enforce disk use by another process. |
+| Keep workflow improvements local and optional. | [Review](sources.md). Global rewrites, telemetry, command storage, implicit agent groups and automatic spending add risk without improving guest correctness. |
