@@ -26,13 +26,15 @@ python3 scripts/homestead.py sync
 python3 scripts/homestead.py build
 python3 scripts/homestead.py smoke
 python3 scripts/homestead.py cycle
-python3 scripts/homestead.py pilot --timeout 360
+python3 scripts/homestead.py pilot --timeout 420
+python3 scripts/homestead.py security --timeout 600
+python3 scripts/homestead.py verified-boot --generation 4 --timeout 240
 python3 scripts/homestead.py benchmark --runs 3
 
-# Optional SDK, requires the prepared engineering builder outputs
+# Separate SDK validation uses the prepared engineering builder outputs
 python3 scripts/homestead.py sdk-test
 python3 scripts/homestead.py sdk
-python3 scripts/homestead.py smoke --sdk --timeout 900
+python3 scripts/homestead.py smoke --sdk --timeout 1200
 ```
 
 `bootstrap` verifies the cached, pinned Buildroot archive and every original
@@ -121,15 +123,39 @@ The builder records the clean ext4 allocation and checks minimal target files
 for Python interpreters, launchers, bytecode and ELF dependencies. The VM
 runner binds successful evidence to both pristine image digests and the
 profile. Run `smoke`, `cycle` and `benchmark --runs 3` on the same image pair.
-Optional SDK validation is separate.
+Core additionally requires the SDK, Pilot, security and verified boot
+reports for that exact build. The SDK remains separate from the system
+image. The Phase 2 export predates these additional gates.
 
-`python3 scripts/homestead.py export --boot-id 003 --docker-context desktop-linux`
-exports the original, uninjected files into a new sibling `boot-003` directory.
+`python3 scripts/homestead.py export --boot-id 004 --docker-context desktop-linux`
+exports the original, uninjected files into a new sibling `boot-004` directory.
 Choose an unused three-digit number. Transfer is sparse and SHA-256 verified.
 The command reads back the SSD files, writes local checksums and provenance,
 and publishes the new directory by rename. It cannot replace any existing
 boot or checkpoint directory. The exported root inherits local authentication
 and must stay private.
+
+## Security and verified boot
+
+`security` provisions an encrypted regular file on a disposable guest
+disk. Only the guest formats the newly created virtual volume. No host
+device is accepted. The runner uses synthetic key material and tests
+enforcement as both locked workspace users.
+
+`verified-boot` uses the builder's target veritysetup and a minimal
+initramfs. The host requires the existing Python cryptography library,
+QEMU, qemu-img and qemu-io. The guest needs no interpreter beyond BusyBox
+for early boot. The test signs a manifest with a new in-memory Ed25519 key.
+Keep the printed public fingerprint separately from the media. The suite
+tests a normal entry, two read-only fault overlays and a safe entry.
+Each VM gets a fresh volatile writable layer.
+
+Check an already exported directory without Docker or network access
+using `python3 scripts/homestead.py verify-media --boot-id 004 --generation 4 --anchor SHA256`.
+Supply the separately recorded fingerprint and minimum accepted generation.
+Trusting a fingerprint from the same untrusted directory defeats pinning.
+These offline entries assume a trusted host verifier and kernel handoff.
+They provide no firmware Secure Boot, hardware rollback counter or TPM proof.
 
 ## Native validation
 

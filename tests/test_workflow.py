@@ -169,6 +169,17 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     host.parse_cycle(invalid, code, wrong)
 
+    def test_guest_errors_keep_every_diagnostic_code_without_raw_serial_data(self):
+        codes = ["audit_chain", "invalid_signature", "permission", "provider", "incomplete", "quota"]
+        serial = "private-detail\n" + "".join(f"CORE_ERROR {name}\n" for name in codes)
+        for parse, marker, args in [(host.parse_qa, "HOMESTEAD_QA ", (0, "security")),
+                                     (host.parse_smoke, "HOMESTEAD_SMOKE ", (0,))]:
+            with self.assertRaises(RuntimeError) as exc:
+                parse(serial + marker + '{"passed":false,"checks":{}}\nPower down', *args)
+            for name in codes:
+                self.assertIn(name, str(exc.exception))
+            self.assertNotIn("private-detail", str(exc.exception))
+
     def test_benchmark_requires_complete_positive_samples(self):
         data = dict(native=True, collector_bytes=100, multi_user_us=123, idle_used_kib=456,
                     root_used_kib=999, idle_busy_pct=0.0, default_us=[17]*11, no_tools_us=[7]*11,
@@ -258,6 +269,19 @@ class WorkflowTests(unittest.TestCase):
                         row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
                                    idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)
                     path.write_text(json.dumps(row))
+            # Core may never silently fall back to the old three-suite gate.
+            for record in (prepared, dict(prepared, security_gates=False)):
+                with self.assertRaisesRegex(ValueError, "Core export"):
+                    host.evidence(artifacts,record)
+            # The independent engineering profile keeps its own checks.
+            prepared["profile"] = args.profile = "engineering"
+            for file in artifacts.glob("vm-*/*.json"):
+                fields = json.loads(file.read_text())
+                fields["profile"] = "engineering"
+                if "checks" in fields:
+                    fields["checks"] = dict.fromkeys(host.EXPECTED_SMOKE_CHECKS, True)
+                file.write_text(json.dumps(fields))
+            row["profile"] = "engineering"
             host.evidence(artifacts,prepared)
             path.write_text(json.dumps(dict(row, native=False)))
             with self.assertRaises(ValueError):

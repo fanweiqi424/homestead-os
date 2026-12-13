@@ -209,7 +209,8 @@ def release_image(state, run_id, revision):
             or (run / "revision").read_text() != revision):
         raise ValueError("Unknown disposable image")
     # Only this workflow's named disposable files, never a build or recovery image.
-    names = ("rootfs.ext2", "bzImage", "native-sdk.ext2", "guest.rs", "benchmark", "homestead-smoke.service",
+    names = ("rootfs.ext2", "bzImage", "native-sdk.ext2", "verity.raw", "initramfs.gz",
+             "guest.rs", "benchmark", "homestead-smoke.service",
              "homestead-smoke.timer", "debugfs.commands", "prepare.log", "revision")
     if any(p.name not in names or p.is_symlink() or not p.is_file() for p in run.iterdir()):
         raise ValueError("Unexpected files in disposable run")
@@ -220,7 +221,7 @@ def release_image(state, run_id, revision):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "bench-image", "sdk-image", "cycle-image", "release-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
     parser.add_argument("--profile", choices=("core", "engineering"), default="core")
     parser.add_argument("--revision")
@@ -394,13 +395,14 @@ def main():
             result["footprint"] = footprint(images / "rootfs.ext2")
             if minimal:
                 result["python_free_elfs"] = validate_minimal(target)
-                for program in ("bin/homestead-broker", "libexec/homestead-pilot", "libexec/homestead-tool"):
+                for program in ("bin/homestead-broker", "bin/homestead-security",
+                                "libexec/homestead-pilot", "libexec/homestead-tool"):
                     path = target / "usr" / program
                     if not os.access(path, os.X_OK) or path.is_symlink():
-                        raise ValueError("Missing native Pilot worker")
+                        raise ValueError("Missing native security or Pilot executable")
                     flags = subprocess.check_output(["readelf", "-d", path])
                     if b"BIND_NOW" not in flags or b"libpython" in flags.lower():
-                        raise ValueError("Unexpected native Pilot linkage")
+                        raise ValueError("Unexpected native security or Pilot linkage")
             (work / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result))
             return
@@ -439,7 +441,7 @@ def main():
                 (scratch / "record").replace(work / "last-build.json")
             print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256")}))
             return
-        if args.action in {"test-image", "bench-image", "sdk-image", "cycle-image", "export"}:
+        if args.action in {"test-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "export"}:
             record = json.loads((work / "last-build.json").read_text())
             if record["revision"] != args.revision:
                 raise ValueError("Build the current inputs before testing")
@@ -453,6 +455,14 @@ def main():
             run = state / "test-images" / str(time.time_ns())
             run.mkdir(parents=True)
             (run / "revision").write_text(args.revision)
+            if args.action == "verity-image":
+                code = stage / "native/boot"
+                if not minimal or not (code / "prepare.py").is_file():
+                    raise ValueError("Build the Core verified boot inputs first")
+                sys.path.insert(0, str(code))
+                import prepare
+                print(json.dumps(prepare.prepare(source / "output", run, code, record["images"])))
+                return
             guest = stage / "scripts/guest_smoke.py"
             destination = "/usr/lib/homestead-smoke.py"
             execute = "/usr/bin/python3 " + destination

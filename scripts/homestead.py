@@ -188,6 +188,11 @@ EXPECTED_SMOKE_CHECKS |= {"hardware_diagnostics", "hardware_storage_metadata", "
 SDK_CHECKS = {"sdk_install", "sdk_import", "sdk_rebuild", "sdk_detached", "sdk_shared_payload", "sdk_restored"}
 
 QA_CHECKS = {
+    "security": {"owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit",
+                 "human_access", "reserve_protected", "approved_resize", "used_space",
+                 "stale_resize", "workspace_busy", "isolation", "locked", "wrong_key",
+                 "reopened", "checkpoint", "restore_auth", "rollback", "tamper_rejected",
+                 "security_audit", "security_healthy"},
     "pilot": {"pilot_inert", "pilot_owner", "pilot_ask", "pilot_autonomous", "pilot_shared_tools",
               "pilot_deny", "pilot_forgery", "pilot_manual", "pilot_blocked", "pilot_cancel",
               "pilot_removal", "pilot_interruption", "pilot_resume", "pilot_api_consent",
@@ -204,7 +209,7 @@ def parse_qa(output, returncode, suite):
     if (not isinstance(checks, dict) or result.get("suite") != suite or result.get("passed") is not True
             or result.get("error") is not None or set(checks) != QA_CHECKS[suite]
             or not all(v is True for v in checks.values())):
-        codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)[-4:]
+        codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)
         if isinstance(result, dict) and re.fullmatch(r"[a-z_]{1,64}", str(result.get("error"))):
             codes.append(result["error"])
         completed = sorted(k for k in QA_CHECKS[suite] if isinstance(checks, dict) and checks.get(k) is True)
@@ -248,7 +253,7 @@ def parse_smoke(output, returncode, sdk=False, minimal=False):
                               "ip", "systemd-detect-virt") if k in details and details[k].get("status") != "ok"]
         codes = [v for k in ("core_error", "core_code", "error_type") if reports and
                  isinstance(v := reports[0].get(k), str) and re.fullmatch(r"[a-zA-Z_]{1,64}", v)]
-        codes.extend(re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)[:2])
+        codes.extend(re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output))
         raise RuntimeError(f"VM smoke failed: diagnostics={codes}, exit={returncode}, reports={len(reports)}, failed_checks={failed}, failed_probes={probes}, power_down={'Power down' in output}")
     return reports[0]
 
@@ -322,15 +327,26 @@ def evidence(artifacts, prepared):
             if any(run.get(k) != prepared[k] for k in ("profile", "revision", "images")):
                 continue
             suite, count = run.get("suite"), run.get("runs")
-            if (suite not in ("smoke", "benchmark", "cycle", "sdk") or type(count) is not int
+            if (suite not in ("smoke", "benchmark", "cycle", "sdk", "verified-boot", *QA_CHECKS) or type(count) is not int
                     or not 1 <= count <= 10 or (suite == "cycle" and count != 3)
+                    or (suite == "verified-boot" and count != 1)
                     or (suite == "benchmark" and count < 3)):
                 continue
             for index in range(1, count + 1):
                 report = read_report(marker.with_name("report.json" if index == 1 else f"report-{index}.json"))
                 if any(report.get(k) != prepared[k] for k in ("profile", "revision")):
                     raise ValueError("Report mismatch")
-                if suite == "cycle":
+                if suite in QA_CHECKS:
+                    serial = "HOMESTEAD_QA " + json.dumps(report) + "\n"
+                    if suite == "pilot":
+                        if type(report.get("removal_ms")) is not int:
+                            raise ValueError("Missing removal result")
+                        serial += f"HOMESTEAD_REVOKE_MS {report['removal_ms']}\n"
+                    parse_qa(serial + "Power down", 0, suite)
+                elif suite == "verified-boot":
+                    import verified_boot
+                    verified_boot.validated_report(marker.parent, prepared, report)
+                elif suite == "cycle":
                     if report.get("phase") != str(index) or report.get("passed") is not True or report["error"] is not None:
                         raise ValueError("Invalid recovery report")
                 elif suite == "benchmark":
@@ -352,6 +368,8 @@ def evidence(artifacts, prepared):
         passed[suite] = {"report": marker.parent.name, "runs": count}
     if not {"smoke", "cycle", "benchmark"} <= passed.keys():
         raise ValueError("Run smoke, cycle and three benchmark boots on this build before export")
+    if prepared["profile"] == "core" and not {"sdk", "verified-boot", *QA_CHECKS} <= passed.keys():
+        raise ValueError("Core export also requires SDK, Pilot, security and verified boot acceptance")
     return passed
 
 
@@ -389,6 +407,16 @@ def export_installation(args, revision):
             sums.append(f"{expected}  {name}")
         (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
         metadata = {k: prepared[k] for k in ("profile", "revision", "images")}
+        if "verified-boot" in reports:
+            import verified_boot
+            source = ROOT / ".artifacts" / reports["verified-boot"]["report"]
+            report = read_report(source / "report.json")
+            verified_boot.stage(source, stage, prepared, report)
+            metadata["verified_boot"] = {"anchor": report["anchor"], "generation": report["generation"]}
+            for name in ("initramfs.gz", "verity.raw", *verified_boot.METADATA):
+                with (stage / name).open("rb") as f:
+                    sums.append(f"{hashlib.file_digest(f, 'sha256').hexdigest()}  {name}")
+            (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
         (stage / "installation.json").write_text(json.dumps(dict(metadata, tests=reports), indent=2) + "\n")
         for name in ("installation.json", "SHA256SUMS"):
             with (stage / name).open("r+b") as f:
@@ -397,9 +425,26 @@ def export_installation(args, revision):
     print(f"Verified pristine installation in {destination.name}")
 
 
+def verified_test(args, revision):
+    import verified_boot
+    prepared = remote(args, "verity-image", revision)
+    directory = ROOT / ".artifacts" / ("vm-" + str(time.time_ns()))
+    directory.mkdir(parents=True)
+    transfer_images(args, prepared, directory, set(verified_boot.MEDIA))
+    report = verified_boot.evaluate(args, directory, prepared, revision)
+    (directory / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    remote(args, "release-image", revision, run=Path(prepared["directory"]).name)
+    for name in ("rootfs.ext2", "bzImage"):
+        (directory / name).unlink()
+    (directory / "verified.json").write_text(json.dumps(dict(
+        profile="core", revision=revision, images=prepared["build_images"], suite="verified-boot", runs=1)) + "\n")
+    print(json.dumps(report))
+    print("Verified boot evidence in", directory.name)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", *QA_CHECKS])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "verified-boot", "verify-media", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -408,23 +453,39 @@ def main():
     p.add_argument("--timeout", type=int, default=240)
     p.add_argument("--revision", help="Smoke-test an already built input revision")
     p.add_argument("--boot-id", help="New three-digit local boot directory for validated export")
+    p.add_argument("--anchor", help="Independent SHA-256 pin of the offline verification public key")
+    p.add_argument("--generation", type=int, help="Build generation or owner minimum for verify-media")
     p.add_argument("--key-id", help="SHA-256 of a release public key for explicit trust management")
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
-    if args.action in QA_CHECKS and args.profile != "core":
+    if args.action in {*QA_CHECKS, "verified-boot", "verify-media"} and args.profile != "core":
         p.error("Isolated QA requires Core")
-    if ((args.action == "export" and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
-            (args.action != "export" and args.boot_id is not None)):
-        p.error("export requires --boot-id NNN")
+    if ((args.action in {"export", "verify-media"} and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
+            (args.action not in {"export", "verify-media"} and args.boot_id is not None)):
+        p.error("export and verify-media require --boot-id NNN")
+    if args.action in {"verified-boot", "verify-media"}:
+        if args.runs != 1 or not 1 <= (args.generation or 0) < 2**63:
+            p.error("Specify one verified boot cycle and an explicit positive --generation")
+    elif args.generation is not None:
+        p.error("Use --generation with verified-boot or verify-media")
+    if args.anchor is not None and args.action != "verify-media":
+        p.error("Use --anchor with verify-media")
     if args.key_id and (args.action not in {"trust-init", "trust-rollover", "trust-retire"} or not re.fullmatch("[0-9a-f]{64}", args.key_id)):
         p.error("--key-id requires an explicit trust operation and the complete public key fingerprint")
     if args.action == "cycle" and args.runs != 1:
         p.error("cycle automatically performs three boots")
     if args.sdk and args.action != "smoke":
         p.error("--sdk requires smoke")
-    if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export", *QA_CHECKS} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
+    if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export", "verified-boot", *QA_CHECKS} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
         p.error("--revision requires smoke, benchmark, cycle, export or sdk and a complete input digest")
+    if args.action == "verify-media":
+        import verified_boot
+        if not verified_boot.digest(args.anchor):
+            p.error("verify-media requires an independent --anchor SHA256")
+        manifest = verified_boot.verify(ROOT.parent / ("boot-" + args.boot_id), args.anchor, args.generation)
+        print(json.dumps(dict(verified=True, revision=manifest["revision"], generation=manifest["generation"])))
+        return
     if args.action in {"native-test", "fmt", "lock", "sdk-test"}:
         return native_test(args)
     if args.action == "test":
@@ -455,6 +516,8 @@ def main():
     os.umask(0o077)
     if args.action == "export":
         return export_installation(args, revision)
+    if args.action == "verified-boot":
+        return verified_test(args, revision)
     bench = args.action == "benchmark"
     cycle = args.action == "cycle"
     prepared = (remote(args, "bench-image", revision, (ROOT / "scripts/guest_benchmark.rs").read_bytes())

@@ -11,6 +11,13 @@ import tempfile
 BLOCK = 4096
 PROGRAMS = {"busybox": "usr/bin/busybox", "dmsetup": "usr/sbin/dmsetup"}
 APPLETS = "sh mount sync cp ln poweroff dd mkdir sleep cat grep switch_root"
+LOADER = "ld-linux-x86-64.so.2"
+
+
+def library_path(name):
+    if name not in {LOADER, "libresolv.so.2", "libdevmapper.so.1.02", "libc.so.6", "libm.so.6"}:
+        raise ValueError("Unexpected boot dependency")
+    return "usr/lib/" + name
 
 
 def sha256(path):
@@ -38,7 +45,7 @@ def populate(target, tree, code, digest, salt, blocks):
     for name in APPLETS.split():
         (tree / "bin" / name).symlink_to("busybox")
     needed = dict(PROGRAMS)
-    needed["ld-linux-x86-64.so.2"] = "usr/lib/ld-linux-x86-64.so.2"
+    needed[LOADER] = library_path(LOADER)
     while needed:
         name, source = needed.popitem()
         dest = ("bin/" if name in PROGRAMS else "lib64/") + name
@@ -48,9 +55,7 @@ def populate(target, tree, code, digest, salt, blocks):
         put(dest, src.read_bytes())
         flags = subprocess.check_output(["readelf", "-d", src], text=True, env={"LC_ALL":"C"})
         for library in re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", flags):
-            if not re.fullmatch(r"lib[a-zA-Z0-9_.+-]+\.so(?:\.[0-9]+)*", library):
-                raise ValueError("Unexpected boot dependency")
-            needed[library] = "usr/lib/" + library
+            needed[library] = library_path(library)
     init = (code / "init").read_text()
     for tag, value in (("ROOT_DIGEST", digest), ("SALT_DIGEST", salt),
                        ("BLOCK_COUNT", str(blocks)), ("SECTOR_COUNT", str(blocks * (BLOCK // 512)))):
@@ -90,7 +95,7 @@ def prepare(output, run, code, images):
     salt = hashlib.sha256(b"homestead/verified-root/v1\0" + bytes.fromhex(images["rootfs.ext2"])).hexdigest()
     # Use the target's own pinned cryptsetup with its matching dynamic loader.
     # Both paths are private regular files. No loop or device is needed.
-    loader = regular(target, "usr/lib/ld-linux-x86-64.so.2")
+    loader = regular(target, library_path(LOADER))
     program = regular(target, "usr/sbin/veritysetup")
     tree = run / "verity.raw"
     tree.touch(exist_ok=False)

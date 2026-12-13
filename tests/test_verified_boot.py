@@ -9,9 +9,21 @@ import unittest
 spec = importlib.util.spec_from_file_location("verified_boot", Path(__file__).resolve().parents[1] / "scripts/verified_boot.py")
 boot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(boot)
+prepare_spec = importlib.util.spec_from_file_location("prepare", Path(__file__).resolve().parents[1] / "native/boot/prepare.py")
+prepare = importlib.util.module_from_spec(prepare_spec)
+prepare_spec.loader.exec_module(prepare)
 
 
 class VerifiedBootTests(unittest.TestCase):
+    def test_early_boot_explicit_elf_closure_includes_the_target_loader(self):
+        for library in ("ld-linux-x86-64.so.2", "libresolv.so.2", "libdevmapper.so.1.02",
+                        "libc.so.6", "libm.so.6"):
+            self.assertEqual(prepare.library_path(library), "usr/lib/" + library)
+        for other in ("libpython3.so.1", "lib../outside.so", "ld-linux-x86-64.so.1",
+                      "/lib/ld-linux-x86-64.so.2", "libnew.so", ""):
+            with self.assertRaises(ValueError):
+                prepare.library_path(other)
+
     def setUp(self):
         context = tempfile.TemporaryDirectory()
         self.addCleanup(context.cleanup)
