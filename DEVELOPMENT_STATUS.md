@@ -1,7 +1,23 @@
 # Homestead OS development status
 
-Updated 2026-12-12 on `dev/native-rewrite`. The owner authorized incremental commits
+Updated 2026-12-13 on `dev/native-rewrite`. The owner authorized incremental commits
 and pushes to this development branch. Keep `main` and the recovery resources intact.
+
+## Resume order
+
+The overnight session did not run. Work resumed at `ce6ca3d` with the existing
+Core validation changes, including the untracked Rust recovery tests. Keep
+the local owner instructions in `AGENTS.md` out of Git. Follow the evidence
+in [STATUS](docs/STATUS.md) and stop before Phase 5.
+
+1. Phase 2 accepted on the existing Core image. Verified `boot-003` stays
+   private. GitHub confirmed the development branch through `b839dd9`.
+2. Implement Pilot with simulated Covenant challenge and removal, a separate
+   enforcement boundary, per-tool policy, isolated adapters, cancellation,
+   durable tasks and auditable results. No physical devices or paid calls.
+3. Exercise owner allocations, encrypted storage, verified boot and recovery
+   on disposable VM media. Test isolation, audit, integrity and firewall
+   enforcement. Keep physical deployment and owner keys outside the work.
 
 ## Active milestones
 
@@ -16,12 +32,14 @@ and pushes to this development branch. Keep `main` and the recovery resources in
    The Pilot interface denies all requests. See [Core](docs/CORE.md) and
    [development tools](docs/DEVELOPMENT-TOOLS.md). The new trust-directory
    checks and rollover pass in the 68-case builder suite.
-3. Consolidation in progress. The isolated Core defaults to `build/core_defconfig`.
-   Its offline build resumed using cached host GNU gettext. The engineering
-   profile remains available. The SDK now has an independent generation
-   command. Revalidate CMake's private OpenSSL libraries in the guest.
-   Profile isolation and trust are recorded in `2d92356`. The native fixture
-   suite now passes the bounded storage and failure recovery cases.
+3. Core consolidation in `b839dd9`. The isolated Core defaults to `build/core_defconfig`.
+   The isolated image passed the Python-free scan, 40 offline smoke checks,
+   three inventory validations and three benchmark boots. It occupies
+   92.08 MiB before first boot. Median idle memory was 189.64 MiB and
+   median multi-user entry was 2.301 seconds. No busy ticks were observed
+   out of 6,000. Profile isolation and release trust are in `2d92356`.
+   Bounded storage and activation recovery are in `ce6ca3d`. The separate
+   SDK passed 46 guest checks including the CMake and CTest rebuild.
 
 ### Acceptance checklist
 
@@ -30,10 +48,11 @@ and pushes to this development branch. Keep `main` and the recovery resources in
 - [x] Validate rebuild continuity and explicit rollover on temporary keys.
 - [x] Validate payload reuse, retention, capacity and reserves in the Linux fixture.
 - [x] Exercise lost metadata, partial activation and interrupted transactions in the fixture.
-- [ ] Verify these cases against live systemd in QEMU.
-- [ ] Run Core, SDK and three-boot recovery checks on the consolidated image.
-- [ ] Measure Core installed size, RAM, CPU and boot latency, then retain verified media.
-- [ ] Publish validated development commits. Leave Pilot disabled.
+- [x] Verify these cases against live systemd in QEMU.
+- [x] Run Core, SDK and three-boot recovery checks on the consolidated image.
+- [x] Measure Core installed size, RAM, CPU and boot latency.
+- [x] Export verified media and retire only confirmed disposable copies.
+- [x] Publish validated development commits with Pilot disabled for Phase 2.
 
 The reserved future Covenant authorization boundary belongs in Core. No USB
 presence check grants access. No Pilot execution is enabled in this milestone.

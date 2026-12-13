@@ -2,6 +2,132 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Resume and Phase 2 acceptance, 2026-12-13
+
+Resumed at `ce6ca3d` on `dev/native-rewrite` after the thread-store conflict.
+The local worktree included changes to 16 tracked files, the new recovery
+test and the owner's untracked instructions. `gh repo view` reported a
+private repository. `git ls-remote` matched the local remote-tracking branch
+at `39e18e6`, `main` at `0063c79` and the local annotated baseline tag.
+
+The host reported AC power, 16 logical CPUs, 32 GiB RAM and QEMU 11.1.1.
+`python3 scripts/homestead.py doctor --docker-context desktop-linux` found
+the prepared Core tree, UID 1001, 12 CPUs and 664.4 GiB free. Ubuntu 24.04.5
+reported 20,478,248 KiB RAM and 4,194,300 KiB swap. No existing make, ninja,
+rustc or cargo process was observed. No configuration or credentials were
+printed. The staged input digest matched the prior Core build below and
+the SDK generator digest matched the recorded media.
+
+The earlier `cycle` already had three passing, powered-down reports in
+`.artifacts/vm-1797071690345102000`. A repeat is part of acceptance.
+The exporter now checks each report against its suite and the build record,
+includes references to matching runs, and uses exclusive directory rename.
+`python3 -m unittest discover -s tests -p test_workflow.py -q` passed 21 tests,
+including incomplete evidence, changed digests and an empty destination race.
+
+Each command below used `python3 scripts/homestead.py` with
+`--docker-context desktop-linux` for Docker and HVF operations. The Core
+input revision is `101b751e21b305161e848b2bb826d31faf356e2a261569ece1a0a6599c9a12b2`.
+
+- `test` passed 24 host tests with seven native classes skipped, followed by
+  all 15 archived tests. Both kernels and both root files in checkpoint-001
+  and checkpoint-002 independently matched their existing SHA256SUMS using
+  read-only Python hashlib checks.
+- `smoke --sdk --timeout 1200` passed all 46 checks and three inventory schema
+  validations in 151.78 s on HVF, with a clean shutdown. The builder checked
+  the 1 GiB read-only SDK against its recorded digest before injection and
+  the host verified the transfer. The guest rebuilt the hardware collector
+  and manager as nobody, ran CMake/Ninja/CTest, detached the media, reused
+  the same compiler inode across configuration changes with less than 16 MiB
+  store growth and restored the original generation. See the private report
+  in `.artifacts/vm-1797125627136631000`. This resolves the earlier CMake
+  compatibility failure.
+- The first `native-test` passed 91 integration cases, then two archived
+  subprocess tests reached a 200 ms deadline before producing their expected
+  output. The deliberate timeout test still uses 200 ms. The other two now
+  use the reference runner's ordinary four seconds. The full rerun passed
+  91 cases, 15 archived tests, six Core tests, one collector Rust test,
+  C++ ASan/UBSan and the inventory schema check. `sdk-test` passed C, C++,
+  Rust, CMake, Ninja and CTest on 4,108 allowlisted files (769,611,197 bytes).
+  The tested implementation, including the previously untracked live
+  recovery scenarios, is in `b839dd9`.
+- `cycle --timeout 360` repeated the three-boot HVF test on the same build
+  in 34.03, 36.35 and 20.65 seconds. It successfully corrupted only test
+  data, recovered the prior service and configuration on the next boot,
+  then booted safe and explicitly restored the good generation. Each guest
+  reported zero failed units and powered down. The runner retired the
+  successful test media including the shared overlay and retained reports in
+  `.artifacts/vm-1797125875581365000`. Older failed diagnostic copies were
+  left intact. The older host and builder root copies differ, and some
+  earlier copies lack revision metadata.
+- `export --boot-id 003` created a new mode 0700 sibling directory with
+  the pristine kernel and sparse 4 GiB root (113 MiB on disk together).
+  The exporter verified transport and SSD read-back. A separate
+  `cd ../boot-003 && shasum -a 256 -c SHA256SUMS` passed for both files.
+  The private provenance record references all four matching test suites.
+  Keep this directory private. No test executable or SDK disk was exported.
+- After checking the outgoing history for accidental artifacts and key
+  material, `git push origin HEAD:refs/heads/dev/native-rewrite` published
+  `2d92356`, `ce6ca3d` and `b839dd9`. `git ls-remote` confirmed that
+  development tip, unchanged main and unchanged baseline tag.
+
+## Isolated Core validation, 2026-12-12
+
+Core revision `101b751e21b305161e848b2bb826d31faf356e2a261569ece1a0a6599c9a12b2` was built with
+`python3 scripts/homestead.py build --profile core --docker-context desktop-linux`.
+Each following command used the same context and that revision. No SDK
+generator ran during the build. The target scan checked 381 ELF files and
+found no Python linkage, launcher, runtime or bytecode. A separate check
+resolved all 43 distinct ELF dependency names in the target. The build
+retained the configured local authentication settings.
+
+The first target scan caught a GCC debugger helper, then the iproute2
+`routel` wrapper. Target finalization now excludes these Python files and
+the smartd daemon, keeping `ip` and `smartctl`. The isolated configuration
+selects device mapper for cryptsetup without the full LVM suite. The old
+generated LVM and libaio paths were moved aside using the isolated tree's
+package file lists before regenerating device mapper. The engineering target
+was not used for these removals.
+
+- `smoke --timeout 360` passed 40 checks and three schema validations on HVF
+  in 53.75 s. With two damaged receipts and a running managed process, safe
+  recovery stopped the process, reported no managed units and restored a
+  verified selection on request. A missing service interpreter exercised
+  partial startup failure. Killing the manager during a real systemd job
+  blocked pending capabilities and preserved both old pointers after recovery.
+  No failed services remained. Private report in
+  `.artifacts/vm-1797071405119038000`.
+- `benchmark --runs 3` passed three clean HVF boots. Reports in
+  `.artifacts/vm-1797071523873345000`. Use
+  `python3 scripts/summarize.py .artifacts/vm-1797071523873345000`.
+- `sdk` independently generated signed compiler and CMake media for this
+  Core build. Both images were rechecked against their original digests.
+
+| Core metric | Median | Observed range |
+| --- | ---: | ---: |
+| Installed, clean ext4 | 92.08 MiB | one image |
+| Used root after boot | 100.64 MiB | 100.64–100.64 MiB |
+| Idle RAM | 189.64 MiB | 188.57–192.08 MiB |
+| Guest busy CPU | 0.00% | 0/6,000 busy ticks |
+| Kernel to multi-user target | 2.301 s | 2.268–3.205 s |
+| Core first-boot CPU | 44.198 ms | 42.447–45.883 ms |
+| Core first-boot peak | 4.44 MiB | 4.21–4.51 MiB |
+
+The 4 GiB sparse root allocated 239,456,256 bytes including 142,901,248 bytes
+of ext4 overhead. The 96,555,008-byte clean footprint uses `dumpe2fs -h`
+block counts and excludes that overhead. The separate 7 MiB class kernel
+and optional media are excluded. The guest root figure uses `df -kP /` and
+includes first-boot files and the disposable measurement executable.
+
+QEMU ran offline with HVF, four vCPUs and 4 GiB RAM. Each guest reported
+no failed units, seven running services and MainPID 0 for the Core oneshot.
+Idle RAM uses MemTotal minus MemAvailable. CPU samples use five-second
+differences in the first eight aggregate `/proc/stat` counters, with idle
+and iowait excluded from busy time. Zero ticks is a limit of resolution,
+not proof of zero work. Boot time is systemd's multi-user target monotonic
+entry time. Startup CPU and peak memory come from the Core service cgroup.
+These VM measurements do not establish performance on physical machines.
+
 ## Bounded component storage and recovery, 2026-12-12
 
 `python3 scripts/homestead.py native-test --docker-context desktop-linux`

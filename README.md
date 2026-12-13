@@ -1,60 +1,39 @@
 # Homestead OS
 
-An AI-native engineering operating system.
-
-## Development baseline
-
-- Buildroot 2025.02.20
-- Linux 6.12.27
-- systemd 256.17
-- PostgreSQL 17.11
-- Python scientific computing environment
-
-## Validated milestone
-
-Build 002, December 11, 2026.
-
-- QEMU startup: 3.483 seconds
-- Idle memory: 255 MiB
-- Filesystem usage: 621 MiB
-- Failed services: zero
-
-## Development status
-
-Phase 1: Offline VM Linux foundation validated.
-Phase 2: Homestead Core infrastructure.
-
-Physical hardware and production security validation remain pending.
-
-## Security
-
-Configure authentication locally before deployment.
-Never commit passwords, tokens, private keys or disk images.
+Homestead is a Linux engineering operating system. Core uses Rust for hardware
+discovery, component management and recovery, with a bounded C++ SMBIOS parser.
+It targets x86-64 with Buildroot 2025.02.20, Linux 6.12.27 and systemd 256.17.
 
 ## Development
 
-Read `AGENTS.md` for the authoritative plan and
-[DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for resumable progress.
-The [build workflow](docs/BUILD.md) reuses the existing builder and preserves
-local authentication and recovery checkpoints.
+Start with [development status](DEVELOPMENT_STATUS.md), the [build workflow](docs/BUILD.md)
+and the [test evidence](docs/STATUS.md). This checkout uses a non-root Docker
+builder and disposable offline QEMU images. On this workstation append
+`--docker-context desktop-linux` to each builder or VM command.
 
 ```sh
 python3 scripts/homestead.py test
 python3 scripts/homestead.py native-test
-python3 scripts/homestead.py doctor
 python3 scripts/homestead.py bootstrap
+python3 scripts/homestead.py trust
 python3 scripts/homestead.py build
 python3 scripts/homestead.py smoke
+python3 scripts/homestead.py cycle
+python3 scripts/homestead.py benchmark --runs 3
 ```
 
-Build/smoke require authorized Docker/QEMU access. Images and logs stay local.
-Independent clean-build bit reproducibility remains to be measured.
-On this workstation, append `--docker-context desktop-linux` to select the
-existing Docker Desktop builder explicitly.
+The default `core` profile has separate build outputs. The `engineering`
+profile keeps the scientific Python environment and PostgreSQL available
+for compatibility testing. [Optional development media](docs/DEVELOPMENT-TOOLS.md)
+provides native compilers and build tools independently of Core construction.
 
-The first Homestead Core command is `homestead-hardware`, a read-only,
-versioned JSON inventory. See the [interface and privacy contract](docs/HARDWARE.md).
+- [Hardware inventory and privacy](docs/HARDWARE.md)
+- [Native migration and Python comparison](docs/NATIVE-MIGRATION.md)
+- [Signed components, release trust, services and recovery](docs/CORE.md)
 
-## Native runtime migration
+## Operating boundaries
 
-See [Native migration](docs/NATIVE-MIGRATION.md) for the Rust/C++ collector, build integration, compatibility changes, and validation gates. Offline QEMU passed the 34 native engineering image checks.
+Keep credentials, private signing material, disk images and recovery copies
+outside Git. Configure authentication locally. Pilot has no authorization
+grant. Physical machine support, production security and full OS self-hosting
+require separate validation. See the local `AGENTS.md` for the agreed scope.
