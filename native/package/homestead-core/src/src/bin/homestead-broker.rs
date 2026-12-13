@@ -1,11 +1,10 @@
 //! Owner-only entry point. A task is run by a dedicated broker service.
 //! The model has no control socket, grant, approval file or root process.
-#[path = "homestead-broker/sandbox.rs"]
-mod sandbox;
+use homestead_core::sandbox;
 use homestead_core::{
     audit::Journal,
     authority::{self, Action, Adapter, Device, Invocation, Mode, Policy, Task, Tool},
-    code, crypto, fail, owner, private, Result,
+    code, content, crypto, fail, owner, private, Result,
 };
 use sandbox::Role;
 use serde::{Deserialize, Serialize};
@@ -294,7 +293,9 @@ fn run_tool(
     if !authority::name(project) || action.tool().is_none() {
         return fail("invalid_invocation");
     }
-    let input = serde_json::to_vec(&json!({"project":project,"action":action}))?;
+    let rules = content::Rules::load(Path::new(content::POLICY))?;
+    let input =
+        serde_json::to_vec(&json!({"call":{"project":project,"action":action},"rules":rules}))?;
     let data = sandbox::run(task, Role::Tool, input, guard)?;
     let result: Value = serde_json::from_slice(&data)?;
     if !result["ok"].is_boolean() || (result["ok"] == true && !result["data"].is_object()) {
@@ -447,7 +448,11 @@ fn drive(s: &mut State, journal: &mut Journal) -> Result<()> {
             tool,
             result: crypto::hash(&serde_json::to_vec(&result)?)?,
         };
-        journal.event("result", &s.id, &serde_json::to_vec(&evidence)?)?;
+        journal.event(
+            outcome(&result, "result"),
+            &s.id,
+            &serde_json::to_vec(&evidence)?,
+        )?;
         s.evidence.push(evidence);
         s.observation = Some(result);
         s.pending = None;
@@ -455,6 +460,17 @@ fn drive(s: &mut State, journal: &mut Journal) -> Result<()> {
         save(s)?;
     }
     fail("step_limit")
+}
+
+fn outcome(data: &Value, ordinary: &'static str) -> &'static str {
+    if matches!(
+        data["error"].as_str(),
+        Some("unsafe_document" | "blocked_digest")
+    ) {
+        "content_denied"
+    } else {
+        ordinary
+    }
 }
 
 fn execute(id: &str) -> Result<Value> {
@@ -490,7 +506,15 @@ fn execute(id: &str) -> Result<Value> {
         s.approval = None;
         s.error = Some(reason.clone());
         save(&s)?;
-        journal.event("stopped", id, reason.as_bytes())?;
+        journal.event(
+            if s.status == "revoked" {
+                "revoked"
+            } else {
+                "stopped"
+            },
+            id,
+            reason.as_bytes(),
+        )?;
     }
     Ok(json!({"status":s.status}))
 }
@@ -540,7 +564,11 @@ fn run() -> Result<Value> {
             let mut journal = Journal::open(&root()?.join("owner-audit"))?;
             journal.event("owner_intent", &call.project, &data)?;
             let result = run_tool(&call.project, &call.action, None, || Ok(()))?;
-            journal.event("owner_result", &call.project, &serde_json::to_vec(&result)?)?;
+            journal.event(
+                outcome(&result, "owner_result"),
+                &call.project,
+                &serde_json::to_vec(&result)?,
+            )?;
             Ok(result)
         }
         _ => fail("usage"),

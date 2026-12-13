@@ -122,6 +122,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("snapshot=on", args[args.index("-drive") + 1])
         self.assertEqual(args[args.index("-cpu") + 1], "max")
 
+    def test_security_evidence_requires_isolated_advice_and_enforcement(self):
+        checks = dict.fromkeys(host.QA_CHECKS["security"], True)
+        for required in ("content_enforcement", "advisor_disabled", "advisor_isolation",
+                         "advisor_floor", "advisor_untrusted", "audit_lock", "policy_rollback"):
+            incomplete = {name: value for name, value in checks.items() if name != required}
+            payload = dict(suite="security", passed=True, error=None, checks=incomplete)
+            with self.subTest(required=required), self.assertRaises(RuntimeError):
+                host.parse_qa("HOMESTEAD_QA " + json.dumps(payload) + " Power down", 0, "security")
+
     def test_pilot_qa_requires_bounded_revocation_and_clean_poweroff(self):
         cmd = host.qemu_command(Path("/vm"), "hvf", suite="pilot")
         self.assertEqual(cmd[cmd.index("-nic") + 1], "none")
@@ -232,7 +241,9 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.validate_minimal(root)
                 script.unlink()
-                for name in ("homestead-qa-provider", "homestead-local", "provider.token", "covenant.pub", "pilot.json"):
+                for name in ("homestead-qa-provider", "homestead-local", "provider.token",
+                             "provider.crt", "covenant.pub", "pilot.json", "homestead-security-local",
+                             "advisor.json"):
                     item = app.with_name(name)
                     item.touch()
                     with self.assertRaises(ValueError):

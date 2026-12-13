@@ -103,7 +103,10 @@ private networking and a syscall filter. Workspace tools use the dedicated
 locked `hsworkspace` account. Both check seccomp, empty effective capabilities,
 non-root UID and no-new-privileges. The system and kernel views are restricted.
 CPU, memory, task count, open files and runtime are bounded per worker.
-Only the file worker can write the Pilot and exchange trees. It supports
+Only the file worker can write the Pilot and exchange trees. Both owner
+and Pilot requests use the [content checks](../native/package/homestead-core/src/src/content.rs).
+The worker rejects blocked SHA-256 digests, control characters, script
+headers and malformed JSON on reads, writes and delivery. It supports
 flat 16 KiB text, CSV and JSON documents in a single named project.
 `write` needs the current SHA-256 to replace a document. `publish` checks
 an exact digest and refuses replacement. The inventory tool returns a

@@ -1,6 +1,7 @@
 //! Fixed worker used by both the owner and broker. Never run with privileges.
 use homestead_core::{
     authority::{self, Action, Invocation},
+    content::{Request, Rules},
     crypto, fail, private, Result,
 };
 use serde_json::{json, Value};
@@ -18,7 +19,7 @@ fn query(program: &str, args: &[&str]) -> Result<Value> {
     Ok(serde_json::from_slice(&child.stdout)?)
 }
 
-fn execute(base: &Path, request: Invocation) -> Result<Value> {
+fn execute(base: &Path, request: Invocation, rules: &Rules) -> Result<Value> {
     if !authority::name(&request.project) {
         return fail("invalid_project");
     }
@@ -54,9 +55,8 @@ fn execute(base: &Path, request: Invocation) -> Result<Value> {
     match request.action {
         Action::Read { name } => {
             let data = private::read(&dir.join(&name), 16384)?;
-            Ok(
-                json!({"name":name,"sha256":crypto::hash(&data)?,"text":std::str::from_utf8(&data)?}),
-            )
+            let digest = rules.screen(&name, &data)?;
+            Ok(json!({"name":name,"sha256":digest,"text":std::str::from_utf8(&data)?}))
         }
         Action::Write {
             name,
@@ -73,12 +73,13 @@ fn execute(base: &Path, request: Invocation) -> Result<Value> {
                 return fail("conflict");
             }
             let data = text.as_bytes();
+            let digest = rules.screen(&name, data)?;
             private::atomic(&path, data)?;
-            Ok(json!({"name":name,"sha256":crypto::hash(data)?,"bytes":data.len()}))
+            Ok(json!({"name":name,"sha256":digest,"bytes":data.len()}))
         }
         Action::Publish { name, sha256 } => {
             let data = private::read(&dir.join(&name), 16384)?;
-            if crypto::hash(&data)? != sha256 {
+            if rules.screen(&name, &data)? != sha256 {
                 return fail("changed_document");
             }
             let exchange = base.join("exchange");
@@ -105,8 +106,8 @@ fn run() -> Result<Value> {
     authority::sandbox_user()?;
     let base = Path::new("/srv/homestead");
     private::directory(base, 0, false)?;
-    let invocation = serde_json::from_slice(&private::stdin(131072)?)?;
-    execute(base, invocation)
+    let request: Request = serde_json::from_slice(&private::stdin(131072)?)?;
+    execute(base, request.call, &request.rules)
 }
 
 fn main() {
@@ -138,6 +139,7 @@ mod tests {
                     project: "p".into(),
                     action,
                 },
+                &Rules::default(),
             )
         };
         let name = "values.csv".to_owned();

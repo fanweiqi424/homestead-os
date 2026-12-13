@@ -78,6 +78,7 @@ pub struct Invocation {
 }
 
 pub const LOCAL_RUNNER: &str = "/usr/libexec/homestead-local";
+pub const ADVISOR_RUNNER: &str = "/usr/libexec/homestead-security-local";
 
 pub fn sandbox_user() -> Result<()> {
     let status = std::fs::read_to_string("/proc/self/status")?;

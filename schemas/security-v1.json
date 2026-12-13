@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:homestead:security:v1",
+  "oneOf": [
+    {"$ref":"#/$defs/allocation"}, {"$ref":"#/$defs/resize"}, {"$ref":"#/$defs/content"},
+    {"$ref":"#/$defs/adapter"}, {"$ref":"#/$defs/advice"}, {"$ref":"#/$defs/assessment"}
+  ],
+  "$defs": {
+    "digest": {"type":"string","pattern":"^[0-9a-f]{64}$","maxLength":64},
+    "mib": {"type":"integer","minimum":1,"maximum":1048576},
+    "level": {"enum":["normal","review","alert"]},
+    "allocation": {
+      "type":"object","additionalProperties":false,
+      "required":["schema","human_mib","pilot_mib","exchange_mib"],
+      "properties":{"schema":{"const":1},"human_mib":{"$ref":"#/$defs/mib"},
+        "pilot_mib":{"$ref":"#/$defs/mib"},"exchange_mib":{"$ref":"#/$defs/mib"}}
+    },
+    "resize": {
+      "type":"object","additionalProperties":false,"required":["expected","allocation"],
+      "properties":{"expected":{"$ref":"#/$defs/digest"},"allocation":{"$ref":"#/$defs/allocation"},
+        "approve_human_reduction":{"type":"boolean","default":false}}
+    },
+    "content": {
+      "type":"object","additionalProperties":false,"required":["schema","blocked"],
+      "properties":{"schema":{"const":1},"blocked":{"type":"array","uniqueItems":true,
+        "maxItems":1024,"items":{"$ref":"#/$defs/digest"}}}
+    },
+    "adapter": {
+      "type":"object","additionalProperties":false,"required":["kind","model","runner_sha256"],
+      "properties":{"kind":{"const":"local"},"model":{"type":"string","pattern":"^[a-zA-Z0-9_.:/-]{1,128}$"},
+        "runner_sha256":{"$ref":"#/$defs/digest"}}
+    },
+    "advice": {
+      "type":"object","additionalProperties":false,"required":["level"],
+      "properties":{"level":{"$ref":"#/$defs/level"}}
+    },
+    "signals": {
+      "type":"object","additionalProperties":false,
+      "required":["firewall_ok","policy_ok","workspace_locked","recent_failures","content_denials","revocations"],
+      "properties":{"firewall_ok":{"type":"boolean"},"policy_ok":{"type":"boolean"},
+        "workspace_locked":{"type":"boolean"},"recent_failures":{"type":"integer","minimum":0,"maximum":128},
+        "content_denials":{"type":"integer","minimum":0,"maximum":256},
+        "revocations":{"type":"integer","minimum":0,"maximum":256}}
+    },
+    "assessment": {
+      "type":"object","additionalProperties":false,
+      "required":["signals","minimum","advisor","suggestion","level","actions"],
+      "properties":{"signals":{"$ref":"#/$defs/signals"},"minimum":{"$ref":"#/$defs/level"},
+        "advisor":{"enum":["disabled","evaluated","rejected"]},
+        "suggestion":{"oneOf":[{"$ref":"#/$defs/level"},{"type":"null"}]},
+        "level":{"$ref":"#/$defs/level"},"actions":{"const":[]}},
+      "allOf":[
+        {"if":{"properties":{"advisor":{"const":"evaluated"}}},
+         "then":{"properties":{"suggestion":{"$ref":"#/$defs/level"}}},
+         "else":{"properties":{"suggestion":{"type":"null"}}}},
+        {"if":{"anyOf":[{"properties":{"minimum":{"const":"alert"}}},{"properties":{"suggestion":{"const":"alert"}}}]},
+         "then":{"properties":{"level":{"const":"alert"}}}},
+        {"if":{"anyOf":[{"properties":{"minimum":{"const":"review"}}},{"properties":{"suggestion":{"const":"review"}}},
+                        {"properties":{"advisor":{"const":"rejected"}}}]},
+         "then":{"properties":{"level":{"enum":["review","alert"]}}}}
+      ]
+    }
+  }
+}

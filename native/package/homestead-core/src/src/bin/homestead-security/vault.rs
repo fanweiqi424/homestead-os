@@ -232,6 +232,13 @@ pub(super) fn provision(size: u64, limits: &quota::Allocation) -> Result<Value> 
     }
     unmounted()?;
     let secret = Secret::receive()?;
+    // Keep revocations outside the encrypted rollback domain. Policy
+    // initialization is only allowed for the first, exclusive provision.
+    let policy = Path::new(homestead_core::content::POLICY);
+    if !policy.try_exists()? && !policy.is_symlink() {
+        homestead_core::content::Rules::default().save(policy)?;
+    }
+    homestead_core::content::Rules::load(policy)?;
     let pending = Path::new(ROOT).join("provisioning.luks");
     let file = new_file(&pending, size * MIB)?;
     file.sync_all()?;

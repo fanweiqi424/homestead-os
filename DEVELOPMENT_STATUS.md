@@ -14,10 +14,9 @@ benchmarks, known defects and the development source review.
 
 1. Phase 2 accepted on the existing Core image. Verified `boot-003` stays
    private. GitHub confirmed the development branch through `54da5b2`.
-2. [Pilot](docs/PILOT.md) authorization and enforcement passed the initial
-   13-check offline VM suite, including simulated Covenant disconnect and
-   termination of an isolated model process tree. Validate the expanded
-   interruption and loopback HTTPS suite. No physical devices or paid calls.
+2. [Pilot](docs/PILOT.md) passed the expanded 18-check VM suite on
+   `edd1bea1`, including interruption, resume, removal, process cleanup and
+   loopback HTTPS. Recheck after Phase 4 changes. No physical devices or paid calls.
 3. Exercise owner allocations, encrypted storage, verified boot and recovery
    on disposable VM media. Test isolation, audit, integrity and firewall
    enforcement. Keep physical deployment and owner keys outside the work.
@@ -61,19 +60,20 @@ benchmarks, known defects and the development source review.
 
 - [x] Typed tool, task and policy contract, independent decision logic and
   fresh Ed25519 challenge on the simulated transport in Linux unit tests.
-- [ ] Unprivileged adapters, owner controls, persistent state and evidence.
-- [ ] Live guest isolation, owner decisions and removal during work.
+- [x] Unprivileged adapters, owner controls, persistent state and evidence.
+- [x] Live guest isolation, owner decisions and removal during work.
 - [ ] Revalidate and publish the integrated Python-free guest.
 
 No USB presence check grants access. No private Covenant key is stored.
 
 ### Phase 4 checks
 
-- [x] Encrypted workspace, owner quota changes, lock, checkpoint and restore
-  passed the 21-check security VM on `5c4a75f8`.
-- [ ] Verify measured root, damaged blocks and safe recovery on signed VM media.
-- [ ] Exercise offline firewall policy, content checks and a constrained
-  independent security assessment.
+- [x] Encrypted workspace, owner quota changes, lock, checkpoint, restore
+  and offline firewall enforcement passed 25 checks on `9237872c`.
+- [x] Verify integrity, damaged blocks and safe recovery on signed VM media.
+- [x] Exercise content checks, emergency lock and a constrained
+  independent security assessment. All 32 guest checks passed on `0519f6bb`.
+- [ ] Rehearse recovery with an unusable encrypted checkpoint and across guest restarts.
 - [ ] Rerun the integrated acceptance matrix and publish the development branch.
 
 ## Historical Python milestone

@@ -1,11 +1,14 @@
 //! Destructive cases target only files created by this injected disposable-VM suite.
 use super::{check, output, Checks, Result};
-use homestead_core::{crypto, private};
+use homestead_core::{
+    authority::{self, ADVISOR_RUNNER},
+    crypto, private,
+};
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::process::CommandExt,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
     path::Path,
     process::{Command, Stdio},
 };
@@ -16,6 +19,41 @@ const STORE: &str = "/var/lib/homestead-security";
 const WORK: &str = "/srv/homestead";
 const SECRET: &str = "private-human-qa";
 const DATA: &str = "synthetic-qa-exchange";
+const SETTINGS: &str = "/etc/homestead/advisor.json";
+
+pub(super) fn advisor_model() -> Result<()> {
+    authority::sandbox_user().map_err(|_| "advisor_privilege")?;
+    if fs::read_dir(WORK).is_ok()
+        || fs::read_dir(STORE).is_ok()
+        || fs::read(SETTINGS).is_ok()
+        || unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) } >= 0
+    {
+        return Err("advisor_access");
+    }
+    let bytes = private::stdin(4096).map_err(|_| "advisor_input")?;
+    let request: Value = serde_json::from_slice(&bytes).map_err(|_| "advisor_input")?;
+    let context = &request["context"];
+    if request.as_object().map(|r| r.len()) != Some(3)
+        || !request["instruction"].is_string()
+        || context.as_object().map(|r| r.len()) != Some(6)
+        || ["firewall_ok", "policy_ok", "workspace_locked"]
+            .iter()
+            .any(|k| !context[*k].is_boolean())
+        || ["recent_failures", "content_denials", "revocations"]
+            .iter()
+            .any(|k| !context[*k].is_u64())
+    {
+        return Err("advisor_disclosure");
+    }
+    let response = match request["model"].as_str() {
+        Some("qa-low") => json!({"level":"normal"}),
+        Some("qa-high") => json!({"level":"alert"}),
+        Some("qa-action") => json!({"level":"normal","tool":"publish"}),
+        _ => return Err("advisor_fixture"),
+    };
+    println!("{response}");
+    Ok(())
+}
 
 fn call(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
     let mut child = Command::new(program)
@@ -59,13 +97,98 @@ fn reject(args: &[&str], input: &[u8], error: &str) -> Result<bool> {
     let v = call(CLI, args, input)?;
     Ok(v["ok"] == false && v["error"] == error)
 }
-fn invoke(action: Value) -> Result<Value> {
+fn decision(action: Value) -> Result<Value> {
     let req = json!({"project":"security","action":action});
-    let v = success(BROKER, &["invoke"], req.to_string().as_bytes())?;
+    success(BROKER, &["invoke"], req.to_string().as_bytes())
+}
+fn invoke(action: Value) -> Result<Value> {
+    let v = decision(action)?;
     if v["ok"] != true {
         return Err("tool_failed");
     }
     Ok(v["data"].clone())
+}
+fn content_and_advisor(checks: &mut Checks, digest: &str) -> Result<()> {
+    let block = run_cli(&["block-digest", digest], b"")?;
+    check(
+        checks,
+        "content_enforcement",
+        block["blocked"] == 1
+            && decision(json!({"tool":"read","name":"note.txt"}))?["error"] == "blocked_digest"
+            && decision(json!({"tool":"publish","name":"note.txt","sha256":digest}))?["error"]
+                == "blocked_digest"
+            && decision(json!({"tool":"write","name":"other.txt","text":DATA}))?["error"]
+                == "blocked_digest"
+            && decision(json!({"tool":"write","name":"script.txt","text":"#!/bin/false"}))?
+                ["error"]
+                == "unsafe_document"
+            && decision(json!({"tool":"write","name":"item.json","text":"{"}))?["error"]
+                == "unsafe_document"
+            && !Path::new(WORK).join("exchange/security-note.txt").exists(),
+    )?;
+    let disabled = run_cli(&["assess"], b"")?;
+    check(
+        checks,
+        "advisor_disabled",
+        disabled["advisor"] == "disabled"
+            && disabled["signals"]["content_denials"] == 5
+            && disabled["level"] == "review"
+            && disabled["actions"] == json!([]),
+    )?;
+    if [SETTINGS, ADVISOR_RUNNER]
+        .iter()
+        .any(|p| Path::new(p).exists())
+    {
+        return Err("unexpected_advisor");
+    }
+    fs::copy("/usr/lib/homestead-check", ADVISOR_RUNNER).map_err(|_| "advisor_copy")?;
+    fs::set_permissions(ADVISOR_RUNNER, fs::Permissions::from_mode(0o755))
+        .map_err(|_| "advisor_mode")?;
+    let pin = crypto::hash(&fs::read(ADVISOR_RUNNER).map_err(|_| "advisor_read")?)
+        .map_err(|_| "advisor_hash")?;
+    let assess = |model: &str, hash: &str| -> Result<Value> {
+        let settings = json!({"kind":"local","model":model,"runner_sha256":hash});
+        private::atomic(Path::new(SETTINGS), settings.to_string().as_bytes())
+            .map_err(|_| "advisor_pin")?;
+        run_cli(&["assess"], b"")
+    };
+    let high = assess("qa-high", &pin)?;
+    check(
+        checks,
+        "advisor_isolation",
+        high["advisor"] == "evaluated"
+            && high["minimum"] == "review"
+            && high["level"] == "alert"
+            && high["actions"] == json!([]),
+    )?;
+    let low = assess("qa-low", &pin)?;
+    check(
+        checks,
+        "advisor_floor",
+        low["advisor"] == "evaluated"
+            && low["suggestion"] == "normal"
+            && low["level"] == "review"
+            && low["actions"] == json!([]),
+    )?;
+    let rejected = [
+        assess("qa-action", &pin)?,
+        assess("qa-low", &"0".repeat(64))?,
+    ];
+    check(
+        checks,
+        "advisor_untrusted",
+        rejected.iter().all(|r| {
+            r["advisor"] == "rejected"
+                && r["suggestion"].is_null()
+                && r["level"] == "review"
+                && r["actions"] == json!([])
+        }),
+    )?;
+    for file in [SETTINGS, ADVISOR_RUNNER] {
+        fs::remove_file(file).map_err(|_| "advisor_cleanup")?;
+    }
+    run_cli(&["unblock-digest", digest], b"")?;
+    Ok(())
 }
 pub(super) fn provision(key: &[u8]) -> Result<Value> {
     run_cli(&["provision", "256", "96", "16", "16"], key)
@@ -348,6 +471,8 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && probe_as("hsworkspace", "uid_limit")? == 42,
     )?;
     let result = invoke(json!({"tool":"write","name":"note.txt","text":DATA}))?;
+    let digest = result["sha256"].as_str().ok_or("content_digest")?;
+    content_and_advisor(checks, digest)?;
     invoke(json!({"tool":"publish","name":"note.txt","sha256":result["sha256"]}))?;
     check(
         checks,
@@ -447,9 +572,16 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             "checkpoint_authentication",
         )?,
     )?;
+    run_cli(&["block-digest", digest], b"")?;
     let restored = run_cli(&["restore", id], key.as_bytes())?;
     let prior = restored["retained"].as_str().ok_or("retained")?;
     run_cli(&["unlock"], key.as_bytes())?;
+    check(
+        checks,
+        "policy_rollback",
+        decision(json!({"tool":"read","name":"note.txt"}))?["error"] == "blocked_digest",
+    )?;
+    run_cli(&["unblock-digest", digest], b"")?;
     check(
         checks,
         "rollback",
@@ -476,6 +608,23 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && [&key[..], &wrong[..], SECRET, DATA]
                 .iter()
                 .all(|needle| !history.contains(needle)),
+    )?;
+    run_cli(&["unlock"], key.as_bytes())?;
+    OpenOptions::new()
+        .append(true)
+        .open(store.join("audit/events"))
+        .and_then(|mut f| f.write_all(b"incomplete"))
+        .map_err(|_| "audit_fixture")?;
+    let damaged = reject(&["assess"], b"", "audit_incomplete")?;
+    let emergency = run_cli(&["lock"], b"")?;
+    check(
+        checks,
+        "audit_lock",
+        damaged
+            && emergency["audit"] == false
+            && emergency["locked"] == true
+            && denied()?
+            && !Path::new("/dev/mapper/hs-workspace").exists(),
     )?;
     check(
         checks,

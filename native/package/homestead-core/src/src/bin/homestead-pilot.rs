@@ -1,13 +1,13 @@
 //! Unprivileged one-turn model adapter. It cannot approve or dispatch tools.
 use homestead_core::{
-    authority::{sandbox_user, Action, Adapter, LOCAL_RUNNER},
+    authority::{sandbox_user, Action, Adapter, ADVISOR_RUNNER, LOCAL_RUNNER},
     crypto, fail, private, Result,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     env,
-    io::{Seek, Write},
+    io::{Read, Seek, Write},
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::process::CommandExt,
@@ -114,6 +114,12 @@ fn api(url: &str, model: &str, ca: Option<&str>, context: &Value) -> Result<()> 
 
 fn run() -> Result<()> {
     sandbox_user()?;
+    let args: Vec<_> = env::args().skip(1).collect();
+    let assessment = match args.as_slice() {
+        [] => false,
+        [flag] if flag == "--assessment" => true,
+        _ => return fail("invalid_role"),
+    };
     let request: Request = serde_json::from_slice(&private::stdin(262144)?)?;
     request.adapter.validate()?;
     match request.adapter {
@@ -123,12 +129,23 @@ fn run() -> Result<()> {
         } => {
             // A fresh process per turn. The runner sees one JSON request on
             // stdin and returns one JSON action. No shell or argument templating.
-            let mut file = private::regular(Path::new(LOCAL_RUNNER), 0, false)?;
+            let (runner, instruction) = if assessment {
+                (ADVISOR_RUNNER,"Evaluate only these aggregate security signals. Return one JSON object with exactly one level field, normal, review or alert. No actions.")
+            } else {
+                (LOCAL_RUNNER, INSTRUCTION)
+            };
+            let mut file = private::regular(Path::new(runner), 0, false)?;
+            let mut header = [0; 4];
+            file.read_exact(&mut header)?;
+            if &header != b"\x7fELF" {
+                return fail("runner_format");
+            }
+            file.rewind()?;
             if crypto::hash_copy(&mut file, std::io::sink())?.0 != runner_sha256 {
                 return fail("runner_changed");
             }
             let bytes = serde_json::to_vec(
-                &json!({"model":model,"instruction":INSTRUCTION,"context":request.context}),
+                &json!({"model":model,"instruction":instruction,"context":request.context}),
             )?;
             let fd = unsafe { libc::memfd_create(c"model-context".as_ptr(), libc::MFD_CLOEXEC) };
             if fd < 0 {
@@ -140,7 +157,7 @@ fn run() -> Result<()> {
             // Execute the exact open ELF that was hashed, even if its pathname changes.
             let mut command = Command::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
             command
-                .arg0(LOCAL_RUNNER)
+                .arg0(runner)
                 .env_clear()
                 .env("PATH", "/usr/bin:/bin")
                 .env("HOME", "/tmp")
@@ -152,7 +169,8 @@ fn run() -> Result<()> {
             model,
             endpoint,
             ca_sha256,
-        } => api(&endpoint, &model, ca_sha256.as_deref(), &request.context),
+        } if !assessment => api(&endpoint, &model, ca_sha256.as_deref(), &request.context),
+        _ => fail("advisor_local_only"),
     }
 }
 

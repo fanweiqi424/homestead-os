@@ -192,6 +192,12 @@ fn integration(checks: &mut Checks) -> Result<()> {
 }
 
 fn main() {
+    if env::args().next().as_deref() == Some(homestead_core::authority::ADVISOR_RUNNER) {
+        if security::advisor_model().is_err() {
+            process::exit(1);
+        }
+        return;
+    }
     if env::args().next().as_deref() == Some("/usr/libexec/homestead-local") {
         if pilot::model().is_err() {
             process::exit(1);

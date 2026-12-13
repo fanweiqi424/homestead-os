@@ -44,7 +44,8 @@ def validate_minimal(target):
     unwanted = {"gcc", "g++", "cmake", "make", "rustc", "cargo", "ninja", "postgres", "psql",
                 "homestead-check", "homestead-qa-provider", "homestead-local", "homestead-fixture",
                 "homestead-smoke.service", "homestead-smoke.timer", "postgresql.service",
-                "provider.token", "covenant.pub", "pilot.json",
+                "provider.token", "provider.crt", "covenant.pub", "pilot.json",
+                "homestead-security-local", "advisor.json",
                 "smartd", "smartd.service", "lvm2-monitor.service", "lvm-devices-import.path"}
     elfs = 0
     for path in target.rglob("*"):

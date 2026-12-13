@@ -63,6 +63,25 @@ fn parse(bytes: &[u8]) -> Result<Head> {
 }
 
 impl Journal {
+    /// Count only fixed event labels in the latest 128 verified records.
+    /// Never project subjects, timestamps, payloads or evidence to a model.
+    pub fn recent(&self, name: &str) -> Result<u16> {
+        let data = private::read(&self.path.with_file_name("events"), LIMIT)?;
+        if parse(&data)? != self.head {
+            return fail("audit_head");
+        }
+        let mut count = 0;
+        for raw in data
+            .rsplit(|b| *b == b'\n')
+            .filter(|s| !s.is_empty())
+            .take(128)
+        {
+            if serde_json::from_slice::<Record>(raw)?.event == name {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
     pub fn open(dir: &Path) -> Result<Self> {
         private::mkdir(dir)?;
         let guard = private::lock(&dir.join("lock"))?;
@@ -132,6 +151,8 @@ mod tests {
         assert!(Journal::open(&dir).is_err());
         j.event("granted", "project", b"do not log").unwrap();
         j.event("denied", "project", b"do not log").unwrap();
+        assert_eq!(j.recent("denied").unwrap(), 1);
+        assert_eq!(j.recent("stopped").unwrap(), 0);
         drop(j);
         assert_eq!(Journal::open(&dir).unwrap().head.sequence, 2);
         let text = fs::read_to_string(dir.join("events")).unwrap();

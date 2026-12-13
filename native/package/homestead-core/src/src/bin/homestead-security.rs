@@ -1,5 +1,7 @@
 //! Owner-only security operations. Provisioning is intentionally confined to
 //! private regular image files in the offline validation VM.
+#[path = "homestead-security/assessment.rs"]
+mod assessment;
 #[path = "homestead-security/firewall.rs"]
 mod firewall;
 #[path = "homestead-security/quota.rs"]
@@ -7,7 +9,7 @@ mod quota;
 #[path = "homestead-security/vault.rs"]
 mod vault;
 
-use homestead_core::{audit::Journal, code, fail, owner, private, Result};
+use homestead_core::{audit::Journal, code, content, fail, owner, private, Result};
 use serde_json::{json, Value};
 use std::{
     env, fs,
@@ -65,6 +67,13 @@ fn operate(args: &[&str]) -> Result<Value> {
     match args {
         ["firewall-status"] => firewall::status(),
         ["repair-firewall"] => firewall::install(true),
+        [operation @ ("block-digest" | "unblock-digest"), digest] => {
+            let path = Path::new(content::POLICY);
+            let mut rules = content::Rules::load(path)?;
+            let count = rules.change(digest, *operation == "block-digest")?;
+            rules.save(path)?;
+            Ok(json!({"blocked":count}))
+        }
         ["provision", size, human, pilot, exchange] => {
             let allocation = quota::Allocation {
                 schema: 1,
@@ -128,7 +137,11 @@ fn run() -> Result<Value> {
     }
     let operation = args.first().ok_or("usage")?;
     journal.event("security_intent", operation, &serde_json::to_vec(&args)?)?;
-    let result = operate(&args);
+    let result = if args.as_slice() == ["assess"] {
+        assessment::run(&journal)
+    } else {
+        operate(&args)
+    };
     match &result {
         Ok(value) => journal.event("security_result", operation, &serde_json::to_vec(value)?)?,
         Err(e) => journal.event("security_failed", operation, code(e.as_ref()).as_bytes())?,

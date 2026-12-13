@@ -1,6 +1,6 @@
 //! The privileged controller sends data, never executable paths or shell
 //! fragments from an adapter. Unit lifetime is also bound to the broker.
-use homestead_core::{fail, private, Result};
+use crate::{fail, private, Result};
 use std::{
     fs,
     io::Write,
@@ -11,10 +11,11 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Role {
+pub enum Role {
     Local,
     Api { custom_ca: bool },
     Tool,
+    Advisor,
 }
 
 fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
@@ -96,6 +97,9 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
         property("DynamicUser=yes");
         property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv -/etc/homestead -/var/lib/homestead");
         cmd.arg("/usr/libexec/homestead-pilot");
+        if role == Role::Advisor {
+            cmd.arg("--assessment");
+        }
     }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -124,18 +128,25 @@ fn terminate(child: &mut Child, unit: &str) -> Result<()> {
     }
 }
 
-pub(super) fn run(
+pub fn run(
     task: Option<&str>,
     role: Role,
     input: Vec<u8>,
     mut guard: impl FnMut() -> Result<()>,
 ) -> Result<Vec<u8>> {
-    if input.len() > 262144 || task.is_some_and(|id| !private::digest(id)) {
+    if input.len() > 262144
+        || task.is_some_and(|id| !private::digest(id))
+        || (role == Role::Advisor && (task.is_some() || input.len() > 4096))
+    {
         return fail("request_limit");
     }
     let unit = format!(
         "hs-{}-{}.service",
-        if role == Role::Tool { "tool" } else { "model" },
+        match role {
+            Role::Tool => "tool",
+            Role::Advisor => "advisor",
+            _ => "model",
+        },
         &private::random()?[..24]
     );
     let mut cmd = command(&unit, task, role);
@@ -203,6 +214,7 @@ mod tests {
         for role in [
             Role::Tool,
             Role::Local,
+            Role::Advisor,
             Role::Api { custom_ca: false },
             Role::Api { custom_ca: true },
         ] {
@@ -237,6 +249,10 @@ mod tests {
             assert_eq!(role != Role::Tool, prop("DynamicUser=yes"));
             assert_eq!(role == Role::Tool, prop("User=hsworkspace"));
             assert_eq!(role == Role::Tool, prop("PrivateUsers=yes"));
+            assert_eq!(
+                role == Role::Advisor,
+                args.iter().any(|s| s == "--assessment")
+            );
         }
     }
 }

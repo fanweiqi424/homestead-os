@@ -1,8 +1,10 @@
 //! Shared Linux primitives. Only the owner-facing broker dispatches Pilot operations.
 pub mod audit;
 pub mod authority;
+pub mod content;
 pub mod crypto;
 pub mod private;
+pub mod sandbox;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub fn fail<T>(code: &'static str) -> Result<T> {

@@ -2,6 +2,73 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Security assessment and content controls, 2026-12-13
+
+Input `0519f6bb47d67909286aa7130469616fadf75af3cc35292212fb94464acee997`
+passed the eight-job Core build and 384-ELF Python-free scan. On this input
+`python3 scripts/homestead.py security --revision <input> --timeout 600 --docker-context desktop-linux`
+passed 32 checks in 72.53 s with HVF. See the private report in
+`.artifacts/vm-1797146772515112000`. The guest rejected five unsafe
+operations. The independent local test runner saw six aggregate signals.
+A lower suggestion could not clear a warning. An action or wrong runner
+pin invalidated the advice. The content block survived volume rollback.
+An incomplete event blocked assessment while the owner could still lock.
+
+Before the new host gate, omitting any of the seven new checks incorrectly
+passed. All seven omission cases now fail closed. `native-test` passed 98
+Python tests with one host-only skip, 15 reference tests, native tests and
+C++ sanitizers. The Mac ran the skipped Ed25519 test. Three additional host
+schema tests passed with `python3 -m unittest discover -s tests -p test_security_contracts.py -v`.
+
+## Pilot and verified boot acceptance, 2026-12-13
+
+Run actions with `python3 scripts/homestead.py` and
+`--docker-context desktop-linux --revision <input>`. Use the complete
+digest for the pinned build. The [workflow and knowledge base](knowledge/index.md)
+landed locally in `fd44048`.
+
+- `edd1bea1c29494ae36b8ab1835334a81471b652e8b4386a9e39d6a3ced3a29ad` passed
+  `pilot --timeout 420`. All 18 checks completed under HVF in 33.06 s.
+  Simulated disconnect to confirmed process-tree exit took 111 ms.
+  `.artifacts/vm-1797145294211272000` contains the private report.
+  Controller termination, explicit resume, transport unlink, loopback
+  HTTPS and refusal without per-task consent passed. All models and
+  credentials were synthetic.
+- The first `verified-boot --generation 4` on that input mapped the verified
+  root, then failed the guest health gate. A separately signed diagnostic
+  clone confirmed a valid read-only mapper and an `unsupported_store_layout`
+  error. The overlay presented different device IDs for files and directories.
+  Keep strict component accounting. A 256 MiB temporary store keeps the
+  component state on a single filesystem for this volatile boot.
+- `42c0b92fccef9789b4a894ab92510bd85c13a96d199350096c1eec3a1500d550` passed
+  `verified-boot --generation 4 --timeout 240` in 84.26 s. All ten checks
+  passed with clean poweroffs. The normal guest verified active payloads
+  and the virtio profile. Separate throwaway QEMU overlays changed the
+  first data block and first hash block. The kernel rejected each read as
+  corrupt before mounting the lower image. The final boot used the fully
+  checked media and selected the safe profile. Private evidence lives in
+  `.artifacts/vm-1797145772492361000`. No firmware trust or hardware-backed
+  anti-rollback is implied.
+- The same `42c0b92f` build passed `security --timeout 600` with 24 checks
+  in 66.37 s, private run `vm-1797145846791959000`. A probe on two virtual
+  Ethernet interfaces connected the offline guest to its own isolated
+  network namespace. A baseline ping passed before filtering. The integrated
+  guest verified the active nftables rules, input and output drop counters,
+  loopback traffic, detection of a redundant deny, scoped repair and
+  preservation of a separate table. No host adapter was attached.
+- A follow-up quota test exposed a gap in project-only limits. In a throwaway
+  guest an ordinary file owner in the initial user namespace changed a file's
+  project and a 20 MiB write exceeded its 16 MiB project limit. A private
+  user namespace prevented reassignment. The kernel's `fs/ioctl.c` and
+  `fs/quota/dquot.c` also justify separate UID limits and dropping the
+  broker's quota override.
+- `9237872c7ef5cae76a95524e983c4bad6e05d9ede8ac17f05fb0a676452dd475` passed
+  `security --timeout 600` (25 checks, 67.60 s) and `pilot --timeout 420`
+  (18 checks, 46.50 s). The kernel returned EDQUOT even after the probe
+  reassigned its project. The isolated tool worked in a private user namespace.
+  Simulated removal to confirmed process-tree exit took 57 ms. Reports remain
+  in `.artifacts/vm-1797146106815446000` and `.artifacts/vm-1797146188971467000`.
+
 ## Workflow review and Phase 4 progress, 2026-12-13
 
 The [project knowledge index](knowledge/index.md) links the decisions and
