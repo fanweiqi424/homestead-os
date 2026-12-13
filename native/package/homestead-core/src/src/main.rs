@@ -1,7 +1,7 @@
 //! Offline Homestead component manager. All commands return a single JSON object.
 mod auth;
 mod catalogue;
-mod crypto;
+use homestead_core::crypto;
 mod hardware;
 mod managed;
 mod profile;

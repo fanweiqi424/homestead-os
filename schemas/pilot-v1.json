@@ -1,0 +1,35 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"urn:homestead:pilot:v1",
+  "oneOf":[{"$ref":"#/$defs/policy"},{"$ref":"#/$defs/task"},{"$ref":"#/$defs/action"}],
+  "$defs":{
+    "digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "tool":{"enum":["inventory","capabilities","read","write","publish"]},
+    "mode":{"enum":["autonomous","ask","manual","blocked"]},
+    "name":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+    "file":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.(txt|csv|json)$"},
+    "model":{"type":"string","pattern":"^[a-zA-Z0-9_.:/-]{1,128}$"},
+    "adapter":{"oneOf":[
+      {"type":"object","additionalProperties":false,"required":["kind","model","runner_sha256"],
+       "properties":{"kind":{"const":"local"},"model":{"$ref":"#/$defs/model"},"runner_sha256":{"$ref":"#/$defs/digest"}}},
+      {"type":"object","additionalProperties":false,"required":["kind","model","endpoint"],
+       "properties":{"kind":{"const":"api"},"model":{"$ref":"#/$defs/model"},"endpoint":{"type":"string","pattern":"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9][A-Za-z0-9_-]{0,63})+$","maxLength":518}}}
+    ]},
+    "policy":{"type":"object","additionalProperties":false,"required":["schema","adapter","permissions","max_steps","ttl_seconds"],
+      "properties":{"schema":{"const":1},"adapter":{"$ref":"#/$defs/adapter"},
+        "permissions":{"type":"object","propertyNames":{"$ref":"#/$defs/tool"},"additionalProperties":{"$ref":"#/$defs/mode"}},
+        "max_steps":{"type":"integer","minimum":1,"maximum":32},"ttl_seconds":{"type":"integer","minimum":5,"maximum":3600}}},
+    "task":{"type":"object","additionalProperties":false,"required":["schema","project","goal","tools"],
+      "properties":{"schema":{"const":1},"project":{"$ref":"#/$defs/name"},
+        "goal":{"type":"string","minLength":1,"maxLength":4096},"allow_api":{"type":"boolean","default":false},
+        "tools":{"type":"array","minItems":1,"maxItems":5,"uniqueItems":true,"items":{"$ref":"#/$defs/tool"}}}},
+    "action":{"oneOf":[
+      {"type":"object","additionalProperties":false,"required":["tool"],"properties":{"tool":{"enum":["inventory","capabilities"]}}},
+      {"type":"object","additionalProperties":false,"required":["tool","name"],"properties":{"tool":{"const":"read"},"name":{"$ref":"#/$defs/file"}}},
+      {"type":"object","additionalProperties":false,"required":["tool","name","text"],"properties":{"tool":{"const":"write"},"name":{"$ref":"#/$defs/file"},
+        "text":{"type":"string","minLength":1,"maxLength":16384},"previous_sha256":{"oneOf":[{"$ref":"#/$defs/digest"},{"type":"null"}]}}},
+      {"type":"object","additionalProperties":false,"required":["tool","name","sha256"],"properties":{"tool":{"const":"publish"},"name":{"$ref":"#/$defs/file"},"sha256":{"$ref":"#/$defs/digest"}}},
+      {"type":"object","additionalProperties":false,"required":["tool","answer"],"properties":{"tool":{"const":"finish"},"answer":{"type":"string","minLength":1,"maxLength":4096}}}
+    ]}
+  }
+}

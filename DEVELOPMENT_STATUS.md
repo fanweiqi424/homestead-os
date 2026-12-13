@@ -54,8 +54,15 @@ in [STATUS](docs/STATUS.md) and stop before Phase 5.
 - [x] Export verified media and retire only confirmed disposable copies.
 - [x] Publish validated development commits with Pilot disabled for Phase 2.
 
-The reserved future Covenant authorization boundary belongs in Core. No USB
-presence check grants access. No Pilot execution is enabled in this milestone.
+### Phase 3 checks
+
+- [x] Typed tool, task and policy contract, independent decision logic and
+  fresh Ed25519 challenge on the simulated transport in Linux unit tests.
+- [ ] Unprivileged adapters, owner controls, persistent state and evidence.
+- [ ] Live guest isolation, owner decisions and removal during work.
+- [ ] Revalidate and publish the integrated Python-free guest.
+
+No USB presence check grants access. No private Covenant key is stored.
 
 ## Historical Python milestone
 

@@ -1,4 +1,5 @@
-//! Single mutation boundary. There is no Pilot listener, credential or USB detector.
+//! Direct component mutations remain owner-only. The broker can expose
+//! selected reads to Pilot. A Pilot grant cannot turn into a root login.
 use crate::{fail, Result};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Caller {

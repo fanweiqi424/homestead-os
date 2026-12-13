@@ -1,0 +1,337 @@
+//! The decision is computed in the broker, never supplied by an adapter.
+mod covenant;
+use crate::{crypto, fail, private, Result};
+pub use covenant::{Challenge, Device};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Tool {
+    Capabilities,
+    Inventory,
+    Read,
+    Write,
+    Publish,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Autonomous,
+    Ask,
+    Manual,
+    #[default]
+    Blocked,
+}
+
+#[derive(Default, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Permissions {
+    pub capabilities: Mode,
+    pub inventory: Mode,
+    pub read: Mode,
+    pub write: Mode,
+    pub publish: Mode,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Adapter {
+    Local {
+        model: String,
+        runner_sha256: String,
+    },
+    Api {
+        model: String,
+        endpoint: String,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    pub schema: u8,
+    pub adapter: Adapter,
+    pub permissions: Permissions,
+    pub max_steps: u8,
+    pub ttl_seconds: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    pub schema: u8,
+    pub project: String,
+    pub goal: String,
+    pub tools: Vec<Tool>,
+    #[serde(default)]
+    pub allow_api: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    Capabilities {},
+    Inventory {},
+    Read {
+        name: String,
+    },
+    Write {
+        name: String,
+        text: String,
+        #[serde(default)]
+        previous_sha256: Option<String>,
+    },
+    Publish {
+        name: String,
+        sha256: String,
+    },
+    Finish {
+        answer: String,
+    },
+}
+
+pub fn name(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+}
+
+pub fn document(s: &str) -> bool {
+    s.rsplit_once('.')
+        .is_some_and(|(base, ext)| name(base) && matches!(ext, "txt" | "csv" | "json"))
+}
+
+fn text(s: &str, limit: usize) -> bool {
+    !s.is_empty()
+        && s.len() <= limit
+        && s.chars()
+            .all(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\r'))
+}
+
+fn endpoint(s: &str) -> bool {
+    let Some((host, path)) = s.strip_prefix("https://").and_then(|s| s.split_once('/')) else {
+        return false;
+    };
+    (1..=253).contains(&host.len())
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        && !path.is_empty()
+        && path.len() <= 256
+        && path.split('/').all(name)
+}
+
+impl Adapter {
+    pub fn validate(&self) -> Result<()> {
+        let (model, ok) = match self {
+            Self::Local {
+                model,
+                runner_sha256,
+            } => (model, private::digest(runner_sha256)),
+            Self::Api {
+                model,
+                endpoint: url,
+            } => (model, endpoint(url)),
+        };
+        if !ok
+            || !(1..=128).contains(&model.len())
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_./:".contains(&b))
+        {
+            return fail("invalid_adapter");
+        }
+        Ok(())
+    }
+}
+
+impl Policy {
+    pub fn validate(&self, task: &Task) -> Result<()> {
+        self.adapter.validate()?;
+        if self.schema != 1
+            || task.schema != 1
+            || !(1..=32).contains(&self.max_steps)
+            || !(5..=3600).contains(&self.ttl_seconds)
+            || !name(&task.project)
+            || !text(&task.goal, 4096)
+            || task.tools.is_empty()
+            || task.tools.len() > 5
+            || task
+                .tools
+                .iter()
+                .enumerate()
+                .any(|(i, t)| task.tools[..i].contains(t))
+        {
+            return fail("invalid_delegation");
+        }
+        if matches!(self.adapter, Adapter::Api { .. }) && !task.allow_api {
+            return fail("api_not_delegated");
+        }
+        Ok(())
+    }
+
+    pub fn mode(&self, task: &Task, tool: Tool) -> Mode {
+        if !task.tools.contains(&tool) {
+            return Mode::Blocked;
+        }
+        let p = &self.permissions;
+        match tool {
+            Tool::Capabilities => p.capabilities,
+            Tool::Inventory => p.inventory,
+            Tool::Read => p.read,
+            Tool::Write => p.write,
+            Tool::Publish => p.publish,
+        }
+    }
+
+    pub fn decide(&self, task: &Task, step: u8, action: &Action) -> Result<Mode> {
+        self.validate(task)?;
+        if step >= self.max_steps {
+            return fail("step_limit");
+        }
+        action.validate()?;
+        Ok(match action.tool() {
+            Some(tool) => self.mode(task, tool),
+            None => Mode::Autonomous,
+        })
+    }
+}
+
+impl Action {
+    pub fn tool(&self) -> Option<Tool> {
+        Some(match self {
+            Self::Capabilities {} => Tool::Capabilities,
+            Self::Inventory {} => Tool::Inventory,
+            Self::Read { .. } => Tool::Read,
+            Self::Write { .. } => Tool::Write,
+            Self::Publish { .. } => Tool::Publish,
+            Self::Finish { .. } => return None,
+        })
+    }
+    pub fn validate(&self) -> Result<()> {
+        let ok = match self {
+            Self::Capabilities {} | Self::Inventory {} => true,
+            Self::Read { name } => document(name),
+            Self::Write {
+                name,
+                text: body,
+                previous_sha256,
+            } => {
+                document(name)
+                    && text(body, 16384)
+                    && previous_sha256.as_deref().is_none_or(private::digest)
+            }
+            Self::Publish { name, sha256 } => document(name) && private::digest(sha256),
+            Self::Finish { answer } => text(answer, 4096),
+        };
+        if !ok {
+            return fail("invalid_action");
+        }
+        Ok(())
+    }
+    pub fn fingerprint(&self, session: &str, step: u8) -> Result<String> {
+        crypto::hash(&serde_json::to_vec(&(
+            "homestead-action-v1",
+            session,
+            step,
+            self,
+        ))?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn fixture() -> (Policy, Task) {
+        let policy=serde_json::from_value(json!({"schema":1,"adapter":{"kind":"local","model":"test","runner_sha256":"1".repeat(64)},
+            "permissions":{"read":"autonomous","write":"ask","inventory":"manual","capabilities":"autonomous"},
+            "max_steps":4,"ttl_seconds":60})).unwrap();
+        let task =
+            serde_json::from_value(json!({"schema":1,"project":"test","goal":"Inspect test",
+            "tools":["read","write","inventory","publish"]}))
+            .unwrap();
+        (policy, task)
+    }
+    #[test]
+    fn policy_intersects_delegation() {
+        let (policy, task) = fixture();
+        for (tool, mode) in [
+            (Tool::Read, Mode::Autonomous),
+            (Tool::Write, Mode::Ask),
+            (Tool::Inventory, Mode::Manual),
+            (Tool::Capabilities, Mode::Blocked),
+            (Tool::Publish, Mode::Blocked),
+        ] {
+            assert_eq!(policy.mode(&task, tool), mode);
+        }
+        assert!(policy.decide(&task, 4, &Action::Inventory {}).is_err());
+        let action = Action::Read {
+            name: "q.txt".into(),
+        };
+        let f = action.fingerprint("s", 1).unwrap();
+        assert_ne!(f, action.fingerprint("s", 2).unwrap());
+        assert_ne!(f, action.fingerprint("t", 1).unwrap());
+        assert_ne!(
+            f,
+            Action::Read {
+                name: "p.txt".into()
+            }
+            .fingerprint("s", 1)
+            .unwrap()
+        );
+    }
+    #[test]
+    fn strict_arguments_and_no_authority_on_the_wire() {
+        for s in [
+            r#"{"tool":"read","name":"notes.txt","approved":true}"#,
+            r#"{"tool":"read","name":"a.txt","name":"b.txt"}"#,
+            r#"{"tool":"capabilities","root":true}"#,
+            r#"{"tool":"shell","cmd":"id"}"#,
+            r#"{"tool":"finish","answer":"ok","tool":"read"}"#,
+        ] {
+            assert!(serde_json::from_str::<Action>(s).is_err(), "{s}");
+        }
+        for n in [
+            "/etc/passwd",
+            "../secret.txt",
+            "a/../x.txt",
+            "a.env",
+            ".env.txt",
+            "notes.txt\n",
+            "X.txt.exe",
+            "x\0.json",
+        ] {
+            assert!(!document(n));
+        }
+        let (mut policy, mut task) = fixture();
+        task.tools.push(Tool::Write);
+        assert!(policy.validate(&task).is_err());
+        task.tools.pop();
+        policy.adapter = Adapter::Api {
+            model: "example".into(),
+            endpoint: "https://example.invalid/v1/chat/completions".into(),
+        };
+        assert!(policy.validate(&task).is_err());
+        task.allow_api = true;
+        assert!(policy.validate(&task).is_ok());
+        for bad in [
+            "http://example/v1",
+            "https://a@b/v1",
+            "https://a/b?token",
+            "https://a/b\n",
+            "file:///p",
+            "https://a/../x",
+        ] {
+            assert!(!endpoint(bad));
+        }
+    }
+}

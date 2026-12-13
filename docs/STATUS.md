@@ -2,6 +2,23 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Pilot contract and authorization, 2026-12-13
+
+GitHub accepted the Phase 2 evidence commit `54da5b2`. The Phase 3
+[contract](../schemas/pilot-v1.json) passed Draft 2020-12 schema validation,
+four positive examples and rejection of traversal, injected approval and
+arbitrary commands. Rust checks byte limits, control characters, host
+syntax and delegation in addition to the structural schema.
+
+`python3 scripts/homestead.py native-test --docker-context desktop-linux`
+passed nine shared library tests, four manager and one collector tests,
+91 integration cases, 15 archived tests, C++ sanitizers and fixture schema
+validation. Tests used ephemeral OpenSSL keys on connected Linux sockets.
+They rejected unsolicited data, wrong keys, incomplete signatures and replay,
+and observed revocation after disconnect. The audit test detected edits
+and truncation against a separate head. This step covered the primitives.
+It did not run a model or establish guest process termination.
+
 ## Resume and Phase 2 acceptance, 2026-12-13
 
 Resumed at `ce6ca3d` on `dev/native-rewrite` after the thread-store conflict.
