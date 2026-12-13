@@ -73,6 +73,14 @@ pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
 }
 
 pub fn lock(path: &Path) -> Result<File> {
+    flock(path, libc::LOCK_EX)
+}
+
+pub fn shared(path: &Path) -> Result<File> {
+    flock(path, libc::LOCK_SH)
+}
+
+fn flock(path: &Path, mode: i32) -> Result<File> {
     let f = OpenOptions::new()
         .write(true)
         .create(true)
@@ -88,7 +96,7 @@ pub fn lock(path: &Path) -> Result<File> {
     {
         return fail("unsafe_lock");
     }
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_NB | libc::LOCK_EX) } != 0 {
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_NB | mode) } != 0 {
         return fail("busy");
     }
     Ok(f)
@@ -125,7 +133,11 @@ mod tests {
         let path = root.join("test");
         let guard = lock(&path).unwrap();
         assert!(lock(&path).is_err());
+        assert!(shared(&path).is_err());
         drop(guard);
+        let readers = [shared(&path).unwrap(), shared(&path).unwrap()];
+        assert!(lock(&path).is_err());
+        drop(readers);
         atomic(&path, b"ok").unwrap();
         assert_eq!(read(&path, 2).unwrap(), b"ok");
         assert!(read(&path, 1).is_err());

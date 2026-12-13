@@ -1,0 +1,351 @@
+//! Destructive cases target only files created by this injected disposable-VM suite.
+use super::{check, output, Checks, Result};
+use homestead_core::{crypto, private};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    os::unix::process::CommandExt,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+const CLI: &str = "/usr/bin/homestead-security";
+const BROKER: &str = "/usr/bin/homestead-broker";
+const STORE: &str = "/var/lib/homestead-security";
+const WORK: &str = "/srv/homestead";
+const SECRET: &str = "private-human-qa";
+const DATA: &str = "synthetic-qa-exchange";
+
+fn call(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
+    let mut child = Command::new(program)
+        .args(args)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "security_spawn")?;
+    child
+        .stdin
+        .take()
+        .ok_or("security_pipe")?
+        .write_all(input)
+        .map_err(|_| "security_pipe")?;
+    let out = child.wait_with_output().map_err(|_| "security_wait")?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "security_json")?;
+    if v["schema"] != 1 || v["ok"] != out.status.success() {
+        return Err("security_response");
+    }
+    Ok(v)
+}
+fn success(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
+    let v = call(program, args, input)?;
+    if v["ok"] != true {
+        if let Some(code) = v["error"]
+            .as_str()
+            .filter(|s| s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        {
+            eprintln!("CORE_ERROR {code}");
+        }
+        return Err("security_operation");
+    }
+    Ok(v["data"].clone())
+}
+fn run_cli(args: &[&str], input: &[u8]) -> Result<Value> {
+    success(CLI, args, input)
+}
+fn reject(args: &[&str], input: &[u8], error: &str) -> Result<bool> {
+    let v = call(CLI, args, input)?;
+    Ok(v["ok"] == false && v["error"] == error)
+}
+fn invoke(action: Value) -> Result<Value> {
+    let req = json!({"project":"security","action":action});
+    let v = success(BROKER, &["invoke"], req.to_string().as_bytes())?;
+    if v["ok"] != true {
+        return Err("tool_failed");
+    }
+    Ok(v["data"].clone())
+}
+pub(super) fn provision(key: &[u8]) -> Result<Value> {
+    run_cli(&["provision", "256", "96", "16", "16"], key)
+}
+pub(super) fn lock() -> Result<()> {
+    let v = run_cli(&["lock"], b"")?;
+    if v["locked"] != true || v["audit"] != true {
+        return Err("lock_failed");
+    }
+    Ok(())
+}
+
+// Use real kernel credentials, no supplementary groups and no shell.
+fn probe_as(name: &str, what: &str) -> Result<i32> {
+    let id = |flag| -> Result<u32> {
+        output("/usr/bin/id", &[flag, name])?
+            .trim()
+            .parse()
+            .map_err(|_| "test_account")
+    };
+    let (u, g) = (id("-u")?, id("-g")?);
+    if u == 0 || g == 0 {
+        return Err("test_account");
+    }
+    let mut c = Command::new("/usr/lib/homestead-check");
+    c.args(["--quota-probe", what])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        c.pre_exec(move || {
+            if libc::setgroups(0, std::ptr::null()) == 0
+                && libc::setgid(g) == 0
+                && libc::setuid(u) == 0
+            {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
+        });
+    }
+    c.status()
+        .map_err(|_| "quota_probe")?
+        .code()
+        .ok_or("quota_exit")
+}
+pub(super) fn probe() -> i32 {
+    if unsafe { libc::getuid() } == 0 || unsafe { libc::geteuid() } == 0 {
+        return 100;
+    }
+    let root = Path::new(WORK);
+    let write = || -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .create(true)
+            .open(root.join(".pilot/quota-probe"))?;
+        for _ in 0..320 {
+            file.write_all(&[7u8; 65536])?;
+        }
+        file.sync_all()
+    };
+    let read = |p: &str| fs::read_to_string(root.join(p)).unwrap_or_default();
+    match std::env::args().nth(2).as_deref() {
+        Some("fill") => match write() {
+            Ok(()) => 0,
+            Err(e) if e.raw_os_error() == Some(libc::EDQUOT) => 42,
+            Err(_) => 43,
+        },
+        Some("human")
+            if fs::read_dir(root.join(".pilot")).is_err()
+                && fs::write(root.join("human/secret"), SECRET).is_ok()
+                && read("human/secret") == SECRET
+                && read("exchange/security-note.txt") == DATA
+                && fs::write(root.join("exchange/write"), "x").is_err() =>
+        {
+            0
+        }
+        Some("private")
+            if fs::read_dir(root.join("human")).is_err()
+                && fs::read_dir(root.join(".control")).is_err()
+                && fs::read_dir(STORE).is_err()
+                && fs::read(root.join("human/secret")).is_err()
+                && fs::read_dir(root.join(".pilot")).is_ok() =>
+        {
+            0
+        }
+        Some("owner")
+            if call(CLI, &["status"], b"").is_ok_and(|v| v["error"] == "owner_required") =>
+        {
+            0
+        }
+        _ => 1,
+    }
+}
+
+pub(super) fn run(checks: &mut Checks) -> Result<()> {
+    let root = Path::new(WORK);
+    let store = Path::new(STORE);
+    let key = private::random().map_err(|_| "random")?;
+    let wrong = private::random().map_err(|_| "random")?;
+    check(checks, "owner_only", probe_as("hsworkspace", "owner")? == 0)?;
+    let denied =
+        || -> Result<bool> { Ok(call(BROKER, &["tasks"], b"")?["error"] == "workspace_locked") };
+    check(
+        checks,
+        "locked_default",
+        denied()? && !store.join("volume.luks").exists(),
+    )?;
+    let state = provision(key.as_bytes())?;
+    let mounted = fs::read_to_string("/proc/mounts")
+        .map_err(|_| "mounts")?
+        .lines()
+        .any(|line| {
+            let cols: Vec<_> = line.split_whitespace().collect();
+            cols.len() >= 4
+                && cols[1] == WORK
+                && cols[2] == "ext4"
+                && ["nosuid", "noexec", "nodev"]
+                    .iter()
+                    .all(|f| cols[3].split(',').any(|s| s == *f))
+        });
+    let q = &state["quotas"];
+    check(
+        checks,
+        "encrypted",
+        mounted
+            && state["type"] == "luks2"
+            && state["kdf"] == "argon2id"
+            && state["cipher"] == "aes-xts-plain64"
+            && state["key_bits"] == 512
+            && state["locked"] == false
+            && q["usage"]["pilot"]["limit_kib"] == 16384
+            && q["usage"]["human"]["limit_kib"] == 98304,
+    )?;
+    check(
+        checks,
+        "no_overwrite",
+        reject(
+            &["provision", "256", "96", "16", "16"],
+            b"",
+            "new_volume_required",
+        )?,
+    )?;
+    let result = invoke(json!({"tool":"write","name":"note.txt","text":DATA}))?;
+    invoke(json!({"tool":"publish","name":"note.txt","sha256":result["sha256"]}))?;
+    check(
+        checks,
+        "project_limit",
+        probe_as("hsworkspace", "fill")? == 42,
+    )?;
+    check(checks, "human_access", probe_as("hshuman", "human")? == 0)?;
+    check(
+        checks,
+        "isolation",
+        probe_as("hsworkspace", "private")? == 0,
+    )?;
+    let mut edit = json!({"expected":q["digest"],"allocation":{"schema":1,"human_mib":80,"pilot_mib":32,"exchange_mib":16}});
+    check(
+        checks,
+        "reserve_protected",
+        reject(&["resize"], edit.to_string().as_bytes(), "human_reserve")?,
+    )?;
+    edit["approve_human_reduction"] = json!(true);
+    let changed = run_cli(&["resize"], edit.to_string().as_bytes())?;
+    check(
+        checks,
+        "approved_resize",
+        changed["usage"]["pilot"]["limit_kib"] == 32768
+            && changed["usage"]["human"]["limit_kib"] == 81920
+            && probe_as("hsworkspace", "fill")? == 0,
+    )?;
+    check(
+        checks,
+        "stale_resize",
+        reject(&["resize"], edit.to_string().as_bytes(), "stale_allocation")?,
+    )?;
+    edit["expected"] = changed["digest"].clone();
+    edit["allocation"]["pilot_mib"] = json!(16);
+    check(
+        checks,
+        "used_space",
+        reject(
+            &["resize"],
+            edit.to_string().as_bytes(),
+            "allocation_in_use",
+        )?,
+    )?;
+    let guard =
+        private::shared(Path::new("/run/homestead-workspace.lock")).map_err(|_| "test_guard")?;
+    check(checks, "workspace_busy", reject(&["lock"], b"", "busy")?)?;
+    drop(guard);
+    // Simulate power loss after recording an edit but before its commit point.
+    private::atomic(&root.join(".control/resize"), edit.to_string().as_bytes())
+        .map_err(|_| "resize_intent")?;
+    lock()?;
+    check(
+        checks,
+        "locked",
+        denied()?
+            && run_cli(&["status"], b"")?["locked"] == true
+            && !root.join("human/secret").exists()
+            && !Path::new("/dev/mapper/hs-workspace").exists(),
+    )?;
+    check(
+        checks,
+        "wrong_key",
+        reject(&["unlock"], wrong.as_bytes(), "unlock_failed")? && denied()?,
+    )?;
+    let current = run_cli(&["unlock"], key.as_bytes())?;
+    let read = || invoke(json!({"tool":"read","name":"note.txt"}));
+    check(
+        checks,
+        "reopened",
+        current["quotas"]["digest"] == changed["digest"]
+            && !root.join(".control/resize").exists()
+            && read()?["text"] == DATA
+            && fs::read_to_string(root.join("human/secret")).unwrap_or_default() == SECRET,
+    )?;
+    lock()?;
+    let backup = run_cli(&["checkpoint"], b"")?;
+    let id = backup["checkpoint"].as_str().ok_or("checkpoint_id")?;
+    check(
+        checks,
+        "checkpoint",
+        private::digest(id) && run_cli(&["checkpoint"], b"")? == backup,
+    )?;
+    run_cli(&["unlock"], key.as_bytes())?;
+    invoke(
+        json!({"tool":"write","name":"note.txt","text":"after","previous_sha256":result["sha256"]}),
+    )?;
+    if read()?["text"] != "after" {
+        return Err("mutation");
+    }
+    lock()?;
+    check(
+        checks,
+        "restore_auth",
+        reject(
+            &["restore", id],
+            wrong.as_bytes(),
+            "checkpoint_authentication",
+        )?,
+    )?;
+    let restored = run_cli(&["restore", id], key.as_bytes())?;
+    let prior = restored["retained"].as_str().ok_or("retained")?;
+    run_cli(&["unlock"], key.as_bytes())?;
+    check(
+        checks,
+        "rollback",
+        restored["restored"] == id
+            && prior.starts_with("prior-")
+            && store.join(prior).is_file()
+            && read()?["text"] == DATA
+            && fs::read_to_string(root.join("human/secret")).unwrap_or_default() == SECRET,
+    )?;
+    lock()?;
+    let fake = crypto::hash(b"invalid").map_err(|_| "bad_id")?;
+    private::atomic(&store.join("checkpoints").join(&fake), b"changed").map_err(|_| "fake")?;
+    check(
+        checks,
+        "tamper_rejected",
+        reject(&["restore", &fake], key.as_bytes(), "checkpoint_damaged")? && denied()?,
+    )?;
+    let audit = run_cli(&["audit"], b"")?;
+    let history = fs::read_to_string(store.join("audit/events")).map_err(|_| "security_audit")?;
+    check(
+        checks,
+        "security_audit",
+        audit["sequence"].as_u64().unwrap_or_default() >= 30
+            && [&key[..], &wrong[..], SECRET, DATA]
+                .iter()
+                .all(|needle| !history.contains(needle)),
+    )?;
+    check(
+        checks,
+        "security_healthy",
+        output("systemctl", &["--failed", "--no-legend", "--plain"])?
+            .trim()
+            .is_empty(),
+    )
+}

@@ -27,6 +27,7 @@ endef
 define HOMESTEAD_CORE_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(HOMESTEAD_CORE_RELEASE)/homestead-core $(TARGET_DIR)/usr/bin/homestead-core
 	$(INSTALL) -D -m 0755 $(HOMESTEAD_CORE_RELEASE)/homestead-broker $(TARGET_DIR)/usr/bin/homestead-broker
+	$(INSTALL) -D -m 0755 $(HOMESTEAD_CORE_RELEASE)/homestead-security $(TARGET_DIR)/usr/bin/homestead-security
 	$(INSTALL) -D -m 0755 $(HOMESTEAD_CORE_RELEASE)/homestead-tool $(TARGET_DIR)/usr/libexec/homestead-tool
 	$(INSTALL) -D -m 0755 $(HOMESTEAD_CORE_RELEASE)/homestead-pilot $(TARGET_DIR)/usr/libexec/homestead-pilot
 	$(INSTALL) -d -m 0755 $(TARGET_DIR)/etc/homestead

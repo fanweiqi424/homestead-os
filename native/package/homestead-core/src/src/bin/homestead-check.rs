@@ -3,6 +3,8 @@
 mod pilot;
 #[path = "homestead-check/recovery.rs"]
 mod recovery;
+#[path = "homestead-check/security.rs"]
+mod security;
 #[path = "../simulation.rs"]
 mod simulation;
 #[path = "homestead-check/smoke.rs"]
@@ -213,9 +215,9 @@ fn main() {
         process::exit(2);
     }
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    if cmdline
+    if let Some(suite @ ("pilot" | "security")) = cmdline
         .split_whitespace()
-        .any(|s| s == "homestead.suite=pilot")
+        .find_map(|s| s.strip_prefix("homestead.suite="))
     {
         if !cmdline
             .split_whitespace()
@@ -223,11 +225,17 @@ fn main() {
         {
             process::exit(2);
         }
+        if env::args().nth(1).as_deref() == Some("--quota-probe") {
+            process::exit(security::probe());
+        }
         let mut checks = Checks::new();
-        let result = pilot::run(&mut checks);
+        let result = match suite {
+            "pilot" => pilot::run(&mut checks),
+            _ => security::run(&mut checks),
+        };
         println!(
             "HOMESTEAD_QA {}",
-            json!({"suite":"pilot","checks":checks,"passed":result.is_ok(),"error":result.err()})
+            json!({"suite":suite,"checks":checks,"passed":result.is_ok(),"error":result.err()})
         );
         let _ = Command::new("systemctl").arg("poweroff").status();
         return;

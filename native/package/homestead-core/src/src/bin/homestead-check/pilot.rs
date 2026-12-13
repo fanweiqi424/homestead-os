@@ -21,6 +21,7 @@ use std::{
 };
 
 const BROKER: &str = "/usr/bin/homestead-broker";
+const AUDIT: &str = "/srv/homestead/.control/pilot/audit/events";
 const POLICY: &str = "/etc/homestead/pilot.json";
 const PIN: &str = "/etc/homestead/covenant.pub";
 const SOCKET: &str = "/run/homestead-covenant/device.sock";
@@ -31,7 +32,7 @@ pub(super) fn model() -> Result<()> {
     authority::sandbox_user().map_err(|_| "model_privilege")?;
     if fs::read_dir("/srv/homestead").is_ok()
         || fs::read(POLICY).is_ok()
-        || fs::read_dir("/var/lib/homestead-pilot").is_ok()
+        || fs::read_dir("/var/lib/homestead-security").is_ok()
         || unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) } >= 0
     {
         return Err("model_isolation");
@@ -270,8 +271,7 @@ fn api(checks: &mut Checks) -> Result<()> {
     let id = cli(&["start"], request)?;
     let result = wait(id["id"].as_str().ok_or("api_task")?, "completed")?;
     let passed = child.wait().map_err(|_| "provider_wait")?.success();
-    let log =
-        fs::read_to_string("/var/lib/homestead-pilot/audit/events").map_err(|_| "api_audit")?;
+    let log = fs::read_to_string(AUDIT).map_err(|_| "api_audit")?;
     check(
         checks,
         "pilot_api",
@@ -286,6 +286,8 @@ fn api(checks: &mut Checks) -> Result<()> {
 }
 
 pub(super) fn run(checks: &mut Checks) -> Result<()> {
+    let key = private::random().map_err(|_| "random")?;
+    super::security::provision(key.as_bytes())?;
     let absent = [POLICY, PIN, SOCKET, LOCAL_RUNNER]
         .iter()
         .all(|p| fs::symlink_metadata(p).is_err());
@@ -476,7 +478,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             .is_err(),
     )?;
     let audit = cli(&["audit"], Value::Null)?;
-    let log = fs::read_to_string("/var/lib/homestead-pilot/audit/events").map_err(|_| "audit")?;
+    let log = fs::read_to_string(AUDIT).map_err(|_| "audit")?;
     check(
         checks,
         "pilot_audit",
@@ -484,6 +486,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && !log.contains(NOTE)
             && !log.contains("test.txt"),
     )?;
+    super::security::lock()?;
     check(
         checks,
         "pilot_healthy",

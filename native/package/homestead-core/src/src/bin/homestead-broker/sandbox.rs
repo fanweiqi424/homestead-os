@@ -86,14 +86,14 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
     }
     if role == Role::Tool {
         property("User=hsworkspace");
-        property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-pilot -/mnt -/media -/srv/homestead/human");
+        property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv/homestead/human -/srv/homestead/.control");
         property("ReadWritePaths=/srv/homestead/.pilot /srv/homestead/exchange");
         property("MemoryMax=128M");
         cmd.arg("/usr/libexec/homestead-tool");
     } else {
         property("MemoryMax=1G");
         property("DynamicUser=yes");
-        property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-pilot -/mnt -/media -/srv -/etc/homestead -/var/lib/homestead");
+        property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv -/etc/homestead -/var/lib/homestead");
         cmd.arg("/usr/libexec/homestead-pilot");
     }
     cmd.stdin(Stdio::piped())

@@ -130,7 +130,11 @@ worker also has [BindsTo and After](https://www.freedesktop.org/software/systemd
 on the broker service so losing the controller stops the worker. Stopping a
 local client cannot recall data or cancel a remote provider's computation.
 
-Private state lives under `/var/lib/homestead-pilot`. The bounded audit
+Private state lives under `/srv/homestead/.control/pilot` on the encrypted
+workspace. The broker acquires a shared lock and checks the active device
+and control records. An absent volume or an unfinished quota operation
+blocks access. Locking, recovery and quota edits require exclusive access.
+The bounded audit
 stream commits each event to its predecessor and stores a separate durable
 head. It records hashes, event types, sequence numbers and times. A full,
 inconsistent or unavailable journal blocks further work. Local integrity

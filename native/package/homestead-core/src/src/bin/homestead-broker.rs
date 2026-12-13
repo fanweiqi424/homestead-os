@@ -13,13 +13,14 @@ use serde_json::{json, Value};
 use std::{
     env, fs,
     io::Write,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-const ROOT: &str = "/var/lib/homestead-pilot";
+const ROOT: &str = "/srv/homestead/.control/pilot";
 const POLICY: &str = "/etc/homestead/pilot.json";
 const PIN: &str = "/etc/homestead/covenant.pub";
 const SOCKET: &str = "/run/homestead-covenant/device.sock";
@@ -48,6 +49,29 @@ struct State {
     approval: Option<String>,
     answer: Option<String>,
     error: Option<String>,
+}
+
+fn workspace() -> Result<fs::File> {
+    let guard = private::shared(Path::new("/run/homestead-workspace.lock"))?;
+    let mount = Path::new("/srv/homestead");
+    private::directory(mount, 0, false)?;
+    // The broker's private /dev cannot be used to test a host mapping.
+    // Identify the filesystem through the kernel device number instead.
+    let dev = fs::metadata(mount)?.dev();
+    let id = unsafe { format!("{}:{}", libc::major(dev), libc::minor(dev)) };
+    if fs::read_to_string(format!("/sys/dev/block/{id}/dm/name"))
+        .unwrap_or_default()
+        .trim()
+        != "hs-workspace"
+    {
+        return fail("workspace_locked");
+    }
+    private::directory(&mount.join(".control"), 0, true)?;
+    if mount.join(".control/resize").try_exists()? {
+        return fail("quota_recovery");
+    }
+    private::regular(&mount.join(".control/limits"), 0, true)?;
+    Ok(guard)
 }
 
 fn root() -> Result<PathBuf> {
@@ -466,6 +490,7 @@ fn execute(id: &str) -> Result<Value> {
 
 fn run() -> Result<Value> {
     owner()?;
+    let _workspace = workspace()?;
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
