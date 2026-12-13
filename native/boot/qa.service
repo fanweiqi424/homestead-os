@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the signed offline verification entry
+After=homestead-core.service
+ConditionKernelCommandLine=homestead.verify=qa
+[Service]
+Type=oneshot
+ExecStart=/run-verified-qa
+StandardOutput=tty
+StandardError=null
+TTYPath=/dev/ttyS0

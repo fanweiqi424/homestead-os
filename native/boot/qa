@@ -1,0 +1,27 @@
+#!/bin/sh
+# Output only a fixed code. No command output or system configuration escapes.
+set -eu
+trap 'echo "HOMESTEAD_VERITY reject-health"; systemctl --no-block poweroff' EXIT
+grep -q ' / overlay rw' /proc/mounts
+test "$(cat /sys/block/dm-0/ro)" = 1
+test "$(cat /sys/block/dm-0/dm/name)" = hs-verified
+dmsetup status hs-verified | grep -q 'verity V'
+systemctl is-active --quiet homestead-core.service
+homestead-core verify | grep -q '"ok":true'
+profile=$(homestead-core profile)
+case " $(cat /proc/cmdline) " in
+    *" homestead.recovery=safe "*)
+        echo "$profile" | grep -q '"profile":"safe"'
+        result=recovered
+        ;;
+    *)
+        echo "$profile" | grep -q '"profile":"'
+        if echo "$profile" | grep -q '"profile":"safe"'; then exit 1; fi
+        result=healthy
+        ;;
+esac
+test ! -e /usr/lib/homestead-check
+test ! -e /usr/bin/python3
+trap - EXIT
+echo "HOMESTEAD_VERITY $result"
+systemctl --no-block poweroff

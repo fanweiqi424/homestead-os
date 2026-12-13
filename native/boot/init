@@ -1,0 +1,56 @@
+#!/bin/sh
+# Verified lower filesystem. Everything writable belongs to this boot only.
+# ROOT_DIGEST and SALT_DIGEST are substituted before the initramfs is signed.
+export PATH=/bin
+set -eu
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+halt() {
+    echo "HOMESTEAD_VERITY reject-$1"
+    sync
+    poweroff -f
+    while :; do sleep 5; done
+}
+trap 'halt init' EXIT
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=0755,size=32M tmpfs /run
+boot=$(cat /proc/cmdline)
+case " $boot " in
+    *" homestead.profile=offline-vm "*) ;;
+    *) halt profile ;;
+esac
+i=0
+until [ -b /dev/vda ] && [ -b /dev/vdb ] && [ -c /dev/mapper/control ]; do
+    i=$((i+1))
+    [ "$i" -le 10 ] || halt devices
+    sleep 1
+done
+[ "$(cat /sys/block/vda/ro)" = 1 ] && [ "$(cat /sys/block/vdb/ro)" = 1 ] || halt writable
+[ "$(cat /sys/block/vda/size)" = SECTOR_COUNT ] || halt size
+dmsetup --noudevsync --readonly create hs-verified \
+    --table "0 SECTOR_COUNT verity 1 /dev/vda /dev/vdb 4096 4096 BLOCK_COUNT 0 sha256 ROOT_DIGEST SALT_DIGEST" || halt mapper
+[ -b /dev/dm-0 ] && [ "$(cat /sys/block/dm-0/dm/name)" = hs-verified ] || halt mapper
+# Exercise verification before trusting a filesystem or executing guest code.
+if ! dd if=/dev/dm-0 of=/dev/null bs=4096 count=1 2>/dev/null; then
+    dmsetup status hs-verified | grep -q 'verity C' && halt corrupt
+    halt io
+fi
+mount -t ext4 -o ro,noload /dev/dm-0 /lower || halt lower
+mount -t tmpfs -o mode=0700,size=1G tmpfs /changes
+mkdir /changes/upper /changes/work
+mount -t overlay overlay -o lowerdir=/lower,upperdir=/changes/upper,workdir=/changes/work /newroot || halt overlay
+# The signed QA entry checks first-boot and powers down automatically.
+case " $boot " in
+    *" homestead.verify=qa "*)
+        cp /qa /newroot/run-verified-qa
+        cp /qa.service /newroot/etc/systemd/system/verified-qa.service
+        ln -s ../verified-qa.service /newroot/etc/systemd/system/multi-user.target.wants/verified-qa.service
+        ;;
+esac
+echo "HOMESTEAD_VERITY mapped"
+mount -o move /proc /newroot/proc
+mount -o move /sys /newroot/sys
+mount -o move /dev /newroot/dev
+mount -o move /run /newroot/run
+exec switch_root /newroot /sbin/init
