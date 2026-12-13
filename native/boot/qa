@@ -1,13 +1,19 @@
 #!/bin/sh
 # Output only a fixed code. No command output or system configuration escapes.
 set -eu
-trap 'echo "HOMESTEAD_VERITY reject-health"; systemctl --no-block poweroff' EXIT
+stage=overlay
+trap 'echo "HOMESTEAD_VERITY reject-$stage"; systemctl --no-block poweroff' EXIT
 grep -q ' / overlay rw' /proc/mounts
+stage=store
+grep -q ' /var/lib/homestead tmpfs rw' /proc/mounts
+stage=mapper
 test "$(cat /sys/block/dm-0/ro)" = 1
 test "$(cat /sys/block/dm-0/dm/name)" = hs-verified
 dmsetup status hs-verified | grep -q 'verity V'
+stage=components
 systemctl is-active --quiet homestead-core.service
-homestead-core verify | grep -q '"ok":true'
+homestead-core verify | grep -q '"verified_payloads":true'
+stage=profile
 profile=$(homestead-core profile)
 case " $(cat /proc/cmdline) " in
     *" homestead.recovery=safe "*)
@@ -15,11 +21,11 @@ case " $(cat /proc/cmdline) " in
         result=recovered
         ;;
     *)
-        echo "$profile" | grep -q '"profile":"'
-        if echo "$profile" | grep -q '"profile":"safe"'; then exit 1; fi
+        echo "$profile" | grep -Fq '"profile":"virtio-guest@1.0.0"'
         result=healthy
         ;;
 esac
+stage=purity
 test ! -e /usr/lib/homestead-check
 test ! -e /usr/bin/python3
 trap - EXIT

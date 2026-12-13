@@ -40,6 +40,10 @@ mount -t ext4 -o ro,noload /dev/dm-0 /lower || halt lower
 mount -t tmpfs -o mode=0700,size=1G tmpfs /changes
 mkdir /changes/upper /changes/work
 mount -t overlay overlay -o lowerdir=/lower,upperdir=/changes/upper,workdir=/changes/work /newroot || halt overlay
+# Overlay directories and files may report different devices. Keep all
+# component accounting on one bounded filesystem, including after copy-up.
+mkdir -p /newroot/var/lib/homestead
+mount -t tmpfs -o mode=0755,size=256M,nodev,nosuid tmpfs /newroot/var/lib/homestead || halt store
 # The signed QA entry checks first-boot and powers down automatically.
 case " $boot " in
     *" homestead.verify=qa "*)
