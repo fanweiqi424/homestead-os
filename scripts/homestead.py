@@ -317,7 +317,7 @@ def read_report(path):
     return data
 
 
-def evidence(artifacts, prepared):
+def evidence(artifacts, prepared, anchor=None, minimum=None):
     """Recheck completed reports for this exact pair of pristine images."""
     passed = {}
     if artifacts.is_symlink():
@@ -348,7 +348,7 @@ def evidence(artifacts, prepared):
                     parse_qa(serial + "Power down", 0, suite)
                 elif suite == "verified-boot":
                     import verified_boot
-                    verified_boot.validated_report(marker.parent, prepared, report)
+                    verified_boot.validated_report(marker.parent, prepared, report, anchor, minimum)
                 elif suite == "cycle":
                     if report.get("phase") != str(index) or report.get("passed") is not True or report["error"] is not None:
                         raise ValueError("Invalid recovery report")
@@ -394,7 +394,7 @@ def export_installation(args, revision):
     prepared = remote(args, "export", revision)
     if prepared["revision"] != revision or prepared["profile"] != args.profile:
         raise ValueError("Unexpected profile or revision")
-    reports = evidence(ROOT / ".artifacts", prepared)
+    reports = evidence(ROOT / ".artifacts", prepared, getattr(args, "anchor", None), getattr(args, "generation", None))
     destination = ROOT.parent / ("boot-" + args.boot_id)
     if destination.exists() or destination.is_symlink():
         raise ValueError("Refusing to replace a boot directory")
@@ -414,8 +414,8 @@ def export_installation(args, revision):
             import verified_boot
             source = ROOT / ".artifacts" / reports["verified-boot"]["report"]
             report = read_report(source / "report.json")
-            verified_boot.stage(source, stage, prepared, report)
-            metadata["verified_boot"] = {"anchor": report["anchor"], "generation": report["generation"]}
+            manifest = verified_boot.stage(source, stage, prepared, report, args.anchor, args.generation)
+            metadata["verified_boot"] = {"anchor": args.anchor, "generation": manifest["generation"]}
             for name in ("initramfs.gz", "verity.raw", *verified_boot.METADATA):
                 with (stage / name).open("rb") as f:
                     sums.append(f"{hashlib.file_digest(f, 'sha256').hexdigest()}  {name}")
@@ -467,13 +467,17 @@ def main():
     if ((args.action in {"export", "verify-media"} and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
             (args.action not in {"export", "verify-media"} and args.boot_id is not None)):
         p.error("export and verify-media require --boot-id NNN")
-    if args.action in {"verified-boot", "verify-media"}:
+    core_export = args.action == "export" and args.profile == "core"
+    if args.action in {"verified-boot", "verify-media"} or core_export:
         if args.runs != 1 or not 1 <= (args.generation or 0) < 2**63:
             p.error("Specify one verified boot cycle and an explicit positive --generation")
     elif args.generation is not None:
-        p.error("Use --generation with verified-boot or verify-media")
-    if args.anchor is not None and args.action != "verify-media":
-        p.error("Use --anchor with verify-media")
+        p.error("Use --generation with verified-boot, verify-media or Core export")
+    if args.action == "verify-media" or core_export:
+        if not re.fullmatch("[a-f0-9]{64}", args.anchor or ""):
+            p.error("Core media requires an independent --anchor SHA256")
+    elif args.anchor is not None:
+        p.error("Use --anchor with verify-media or Core export")
     if args.key_id and (args.action not in {"trust-init", "trust-rollover", "trust-retire"} or not re.fullmatch("[0-9a-f]{64}", args.key_id)):
         p.error("--key-id requires an explicit trust operation and the complete public key fingerprint")
     if args.action == "cycle" and args.runs != 1:
@@ -484,8 +488,6 @@ def main():
         p.error("--revision requires smoke, benchmark, cycle, export or sdk and a complete input digest")
     if args.action == "verify-media":
         import verified_boot
-        if not verified_boot.digest(args.anchor):
-            p.error("verify-media requires an independent --anchor SHA256")
         manifest = verified_boot.verify(ROOT.parent / ("boot-" + args.boot_id), args.anchor, args.generation)
         print(json.dumps(dict(verified=True, revision=manifest["revision"], generation=manifest["generation"])))
         return

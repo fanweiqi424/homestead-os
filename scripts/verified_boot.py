@@ -193,12 +193,15 @@ def evaluate(args, directory, prepared, revision):
                 elapsed_seconds=round(time.monotonic() - started, 2))
 
 
-def validated_report(directory, prepared, report):
+def validated_report(directory, prepared, report, anchor, minimum):
     if (report.get("suite") != "verified-boot" or report.get("passed") is not True
             or not isinstance(report.get("checks"), dict) or set(report["checks"]) != CHECKS
             or any(v is not True for v in report["checks"].values())):
         raise ValueError("Incomplete boot verification")
-    manifest = bundle(directory, report["anchor"], report["generation"])
+    if (report.get("anchor") != anchor or type(report.get("generation")) is not int
+            or not digest(anchor) or type(minimum) is not int):
+        raise ValueError("Missing or mismatched external boot trust")
+    manifest = bundle(directory, anchor, minimum)
     if (manifest["revision"] != prepared["revision"] or manifest["generation"] != report["generation"]
             or {n: manifest["images"][n] for n in ("bzImage", "rootfs.ext2")} != prepared["images"]):
         raise ValueError("Verified media mismatch")
@@ -207,11 +210,13 @@ def validated_report(directory, prepared, report):
     return manifest
 
 
-def stage(source, destination, prepared, report):
-    validated_report(source, prepared, report)
+def stage(source, destination, prepared, report, anchor, minimum):
+    manifest = validated_report(source, prepared, report, anchor, minimum)
     for name in (*METADATA, "initramfs.gz", "verity.raw"):
         with (source / name).open("rb") as src, (destination / name).open("xb") as dst:
             shutil.copyfileobj(src, dst)
             dst.flush()
             os.fsync(dst.fileno())
-    return verify(destination, report["anchor"], report["generation"])
+    if verify(destination, anchor, minimum) != manifest:
+        raise ValueError("Verified boot manifest changed during transfer")
+    return manifest

@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("verified_boot", Path(__file__).resolve().parents[1] / "scripts/verified_boot.py")
 boot = importlib.util.module_from_spec(spec)
@@ -62,6 +64,61 @@ class VerifiedBootTests(unittest.TestCase):
                 boot.shape({**manifest, **changed}, 4)
 
     @unittest.skipUnless(importlib.util.find_spec("cryptography"), "host-only Ed25519 verification")
+    def test_core_export_requires_external_pin_across_seven_complete_gates(self):
+        host_spec = importlib.util.spec_from_file_location("host", Path(boot.__file__).with_name("homestead.py"))
+        host = importlib.util.module_from_spec(host_spec)
+        host_spec.loader.exec_module(host)
+        root = self.directory / "repo"
+        artifacts = root / ".artifacts"
+        prepared = dict(revision=self.revision, profile="core", images={
+            name:self.hashes[name] for name in ("bzImage", "rootfs.ext2")})
+        suites = {"smoke":1,"cycle":3,"benchmark":3,"sdk":1,"pilot":1,"security":1,"verified-boot":1}
+        for suite, runs in suites.items():
+            folder = artifacts / ("vm-" + suite)
+            folder.mkdir(parents=True)
+            (folder / "verified.json").write_text(json.dumps(dict(prepared,suite=suite,runs=runs)))
+            for i in range(1,runs+1):
+                row = dict(profile="core", revision=self.revision, passed=True, error=None)
+                if suite in ("smoke", "sdk"):
+                    required = host.MINIMAL_CHECKS | (host.SDK_CHECKS if suite == "sdk" else set())
+                    row.update(checks=dict.fromkeys(required,True), validated_inventories=3)
+                elif suite in host.QA_CHECKS:
+                    row.update(suite=suite, checks=dict.fromkeys(host.QA_CHECKS[suite],True))
+                    if suite == "pilot":
+                        row["removal_ms"] = 50
+                elif suite == "cycle":
+                    row["phase"] = str(i)
+                elif suite == "benchmark":
+                    row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
+                               idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)
+                else:
+                    for name in ("initramfs.gz", "verity.raw"):
+                        (folder/name).write_bytes((self.directory/name).read_bytes())
+                    pin = boot.sign(folder,self.data,self.revision,4)
+                    row.update(suite=suite, anchor=pin,generation=4,checks=dict.fromkeys(boot.CHECKS,True))
+                (folder / ("report.json" if i == 1 else f"report-{i}.json")).write_text(json.dumps(row))
+
+        def transfer(_args, _prepared, stage, expected):
+            for name in expected:
+                (stage/name).write_bytes((self.directory/name).read_bytes())
+        destination = self.directory / "boot-004"
+        args = SimpleNamespace(boot_id="004",profile="core",generation=4,anchor=pin)
+        with patch.dict("sys.modules", {"verified_boot":boot}), patch.object(host, "ROOT", root), \
+                patch.object(host, "remote", return_value=prepared), patch("builtins.print"), \
+                patch.object(host, "transfer_images", side_effect=transfer) as copies:
+            for anchor, minimum in [(None,4),("3"*64,4),(pin,5)]:
+                with self.assertRaisesRegex(ValueError,"Core export"):
+                    host.export_installation(SimpleNamespace(**{**vars(args),"anchor":anchor,
+                                                           "generation":minimum}),self.revision)
+                self.assertFalse(destination.exists())
+            copies.assert_not_called()
+            host.export_installation(args,self.revision)
+        meta = json.loads((destination/"installation.json").read_text())
+        self.assertEqual(set(meta["tests"]),set(suites))
+        self.assertEqual(meta["verified_boot"],dict(anchor=pin,generation=4))
+        self.assertEqual(boot.verify(destination,pin,4)["revision"],self.revision)
+
+    @unittest.skipUnless(importlib.util.find_spec("cryptography"), "host-only Ed25519 verification")
     def test_pinning_canonical_signature_and_verified_transfer(self):
         root = self.directory
         pin = boot.sign(root, self.data, self.revision, 4)
@@ -88,19 +145,24 @@ class VerifiedBootTests(unittest.TestCase):
             other.rename(file)
         report = dict(suite="verified-boot",passed=True,anchor=pin,generation=4,checks=dict.fromkeys(boot.CHECKS,True))
         prepared = dict(revision=self.revision,images={n:self.hashes[n] for n in ["bzImage","rootfs.ext2"]})
-        for changed in (dict(passed=False), dict(checks={"signature":True}), dict(generation=1)):
+        for changed in (dict(passed=False), dict(checks={"signature":True}), dict(generation=1),
+                        dict(generation=True),dict(anchor="3"*64)):
             with self.assertRaises(ValueError):
-                boot.validated_report(root,prepared,{**report,**changed})
+                boot.validated_report(root,prepared,{**report,**changed},pin,4)
         with self.assertRaises(ValueError):
-            boot.validated_report(root,{**prepared,"revision":"0"*64},report)
+            boot.validated_report(root,{**prepared,"revision":"0"*64},report,pin,4)
         destination = root / "copy"
         destination.mkdir()
         for name in prepared["images"]:
             (destination / name).write_bytes((root/name).read_bytes())
-        boot.stage(root,destination,prepared,report)
+        for external, floor in [(None,4), (pin,None), ("3"*64,4), (pin,5)]:
+            with self.assertRaises(ValueError):
+                boot.stage(root,destination,prepared,report,external,floor)
+            self.assertEqual({p.name for p in destination.iterdir()},set(prepared["images"]))
+        boot.stage(root,destination,prepared,report,pin,4)
         self.assertEqual(boot.verify(destination,pin,4),payload)
         with self.assertRaises(FileExistsError):
-            boot.stage(root,destination,prepared,report)
+            boot.stage(root,destination,prepared,report,pin,4)
         self.assertTrue(boot.must_reject(boot.authenticate,
                 json.dumps(payload, indent=2).encode(), (root/"boot.sig").read_bytes(),
                 (root/"boot.pub").read_bytes(),pin,4))

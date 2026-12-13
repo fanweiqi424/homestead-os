@@ -127,7 +127,8 @@ Core additionally requires the SDK, Pilot, security and verified boot
 reports for that exact build. The SDK remains separate from the system
 image. The Phase 2 export predates these additional gates.
 
-`python3 scripts/homestead.py export --boot-id 004 --docker-context desktop-linux`
+Record the public fingerprint printed by `verified-boot` independently.
+`python3 scripts/homestead.py export --boot-id 004 --docker-context desktop-linux --generation 4 --anchor SHA256`
 exports the original, uninjected files into a new sibling `boot-004` directory.
 Choose an unused three-digit number. Transfer is sparse and SHA-256 verified.
 The command reads back the SSD files, writes local checksums and provenance,

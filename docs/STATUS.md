@@ -2,6 +2,17 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Independent boot trust at export, 2026-12-13
+
+Review found that rechecking the report's own public fingerprint at export
+could accept a replacement report and signer together. Core export now
+requires the anchor and generation floor from the separate operator record.
+`python3 tools/dev/check.py --count .artifacts/review-20261213/o200k_base.tiktoken`
+passed 24 workflow, 5 boot and 15 reference cases on the Mac. Test output
+was 1,404 tokens verbose and 33 summarized. A fixture with all seven
+reports exported successfully. A missing or wrong anchor and a higher
+generation floor each failed before transfer.
+
 ## Security assessment and content controls, 2026-12-13
 
 Input `0519f6bb47d67909286aa7130469616fadf75af3cc35292212fb94464acee997`
