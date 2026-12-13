@@ -46,6 +46,7 @@ def main():
         subprocess.run(["./smbios-test"], check=True)
         os.environ["HOMESTEAD_SCHEMA_SAMPLE"] = str(Path(tmp) / "sample.json")
         subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests"], check=True, stdout=sys.stderr)
+        subprocess.run(["python3", "reference/test_hardware-v1.py"], check=True, stdout=sys.stderr)
         sys.stdout.buffer.write(Path("sample.json").read_bytes())
 
 

@@ -42,6 +42,12 @@ def assemble(target, build, release, trust_dir):
         package(qa, key, dict(name="fixture-service", kind="service", capabilities=["test.service"],
                 settings={"mode": ["manual", "verify"]}, dependencies=["fixture-library@1.0.0"]),
                 [("services/fixture-service", release / "homestead-check", True)])
+        # Type=exec must report a real activation failure after the first
+        # managed unit started. The interpreter deliberately does not exist.
+        failing = Path(scratch) / "invalid-interpreter"
+        failing.write_bytes(b"#!/nonexistent/homestead-qa-interpreter\n")
+        package(qa, key, dict(name="fixture-zfail", kind="service", capabilities=["test.failure"]),
+                [("services/fixture-zfail", failing, True)])
 
 
 if __name__ == "__main__":

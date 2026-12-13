@@ -158,6 +158,7 @@ def make_media(host, target, build, key, scratch, hardware):
         shutil.copytree(build / name, core / name)
     shutil.copytree(hardware, sources / "hardware")
     # Files originate from private build staging. Guest compiler runs as nobody.
+    output.chmod(0o755)
     for path in output.rglob("*"):
         if path.is_symlink():
             raise ValueError("Unexpected SDK media link")

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Homestead development entry point. Native validation also uses host jsonschema."""
 import argparse
+import ctypes
 import gzip
 import hashlib
 import io
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,12 +25,14 @@ def inputs(root=ROOT, tests=False, profile="core"):
         raise ValueError("Unknown build profile")
     config = root / ("build/core_defconfig" if profile == "core" else "homestead_defconfig")
     files = [config, root / "build/recipe.json",
-             root / "scripts/builder.py", root / "scripts/guest_smoke.py"]
+             root / "scripts/builder.py"]
+    if tests or profile == "engineering":
+        files.append(root / "scripts/guest_smoke.py")
     for directory in ("homestead-kernel", "homestead-overlay", "native"):
         files.extend(p for p in (root / directory).rglob("*") if not p.is_dir())
     if tests:
         files.extend([root / "homestead_defconfig", root / "build/core_defconfig"])
-        for pattern in ("tests/*.py", "tests/*.cpp", "scripts/*.py", "scripts/*.rs", "schemas/*.json"):
+        for pattern in ("tests/*.py", "tests/*.cpp", "scripts/*.py", "scripts/*.rs", "schemas/*.json", "reference/*.py"):
             files.extend(f for f in root.glob(pattern) if f not in files)
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w", format=tarfile.USTAR_FORMAT) as tar:
@@ -38,9 +42,15 @@ def inputs(root=ROOT, tests=False, profile="core"):
         for p in sorted(set(files)):
             if p.is_symlink() or not p.is_file():
                 raise ValueError("Build inputs must be regular files")
-            if set(p.parts) & {"__pycache__", "vendor", "target", ".cargo"} or p.suffix == ".pyc":
+            if (set(p.parts) & {"__pycache__", "vendor", "target", ".cargo"} or p.suffix == ".pyc"
+                    or p.name == ".DS_Store"):
                 continue
-            name = p.relative_to(root).as_posix()
+            local = p.relative_to(root)
+            if (set(local.parts) & {"shadow", "gshadow", "passwd", "machine-id", ".config", "secrets",
+                                    "credentials", ".git", ".ssh", ".aws", "trust.json"}
+                    or p.suffix.lower() in {".key", ".pem", ".token", ".pfx", ".p12"} or p.name.startswith(".env")):
+                raise ValueError("Private files cannot be staged")
+            name = local.as_posix()
             if not tests:
                 if p == config:
                     name = "homestead_defconfig"
@@ -150,7 +160,7 @@ def sparse_export(reader, destination):
     checksum = hashlib.sha256()
     zero = bytes(1024 * 1024)
     size = 0
-    with open(destination, "wb") as output:
+    with open(destination, "xb") as output:
         while chunk := reader.read(len(zero)):
             checksum.update(chunk)
             size += len(chunk)
@@ -165,12 +175,13 @@ def sparse_export(reader, destination):
 EXPECTED_SMOKE_CHECKS = frozenset(['offline_profile', 'test_profile', 'multi_user', 'zero_failed_services', 'postgresql', 'import_numpy', 'import_scipy', 'import_sympy', 'import_fastapi', 'import_pydantic', 'import_cryptography', 'import_psutil', 'import_argon2', 'numerical_solve', 'cgroup_v2', 'unprivileged_bpf_disabled', 'hardware_root_exit', 'hardware_schema', 'hardware_cpu_count', 'hardware_memory_capacity', 'hardware_pci', 'hardware_storage', 'hardware_offline_network', 'hardware_virtual_machine', 'hardware_tool_availability', 'hardware_unprivileged_exit', 'hardware_unprivileged_shape', 'hardware_unprivileged_cpu', 'hardware_unprivileged_memory', 'hardware_native_elf', 'hardware_no_legacy_python'])
 
 CORE_CHECKS = {"core_first_boot", "core_driver", "core_unprivileged", "core_install",
-               "core_service", "core_config", "core_update", "core_rollback", "core_remove", "core_recovery"}
+               "core_service", "core_config", "core_update", "core_rollback", "core_remove", "core_recovery",
+               "core_partial_activation", "core_interrupted_activation", "core_live_safe", "core_live_restore"}
 EXPECTED_SMOKE_CHECKS |= CORE_CHECKS
 EXPECTED_SMOKE_CHECKS |= {"hardware_diagnostics", "hardware_storage_metadata", "hardware_vm_diagnostic"}
 
 
-SDK_CHECKS = {"sdk_install", "sdk_import", "sdk_rebuild", "sdk_detached"}
+SDK_CHECKS = {"sdk_install", "sdk_import", "sdk_rebuild", "sdk_detached", "sdk_shared_payload", "sdk_restored"}
 
 
 MINIMAL_CHECKS = (frozenset(k for k in EXPECTED_SMOKE_CHECKS
@@ -222,6 +233,13 @@ def parse_benchmark(output, returncode):
                     and all(type(x) is int and x > 0 for x in report[k])
                     for k in ("default_us", "no_tools_us", "diagnostics_us"))):
         raise RuntimeError("Invalid VM benchmark measurements")
+    if "sample_ticks" in report or "busy_ticks" in report:
+        total, busy = report.get("sample_ticks"), report.get("busy_ticks")
+        if (type(total) is not int or type(busy) is not int or total <= 0 or not 0 <= busy <= total
+                or abs(100 * busy / total - report["idle_busy_pct"]) > 0.0001):
+            raise RuntimeError("Inconsistent CPU ticks in VM measurements")
+    if "core_main_pid" in report and (type(report["core_main_pid"]) is not int or report["core_main_pid"] != 0):
+        raise RuntimeError("Unexpected persistent Core process")
     return report
 
 
@@ -235,9 +253,119 @@ def parse_cycle(output, code, phase):
     return value
 
 
+def transfer_images(args, prepared, directory, expected_media):
+    if set(prepared["images"]) != expected_media:
+        raise RuntimeError("Unexpected image names")
+    for name, checksum in prepared["images"].items():
+        with subprocess.Popen(docker_command(args) + ["exec", "-u", "builder", args.container,
+                               "gzip", "-1", "-c", prepared["directory"] + "/" + name], stdout=subprocess.PIPE) as transfer:
+            with gzip.GzipFile(fileobj=transfer.stdout) as reader:
+                actual = sparse_export(reader, directory / name)
+            if transfer.wait() != 0 or actual != checksum:
+                raise RuntimeError("Exported image checksum mismatch or transport failure")
+        print(f"Verified {name}", flush=True)
+
+
+def read_report(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 2**20:
+        raise ValueError("Expected a bounded regular report")
+    data = json.loads(path.read_bytes())
+    if not isinstance(data, dict):
+        raise ValueError("Expected a structured report")
+    return data
+
+
+def evidence(artifacts, prepared):
+    """Recheck completed reports for this exact pair of pristine images."""
+    passed = {}
+    if artifacts.is_symlink():
+        raise ValueError("Unexpected linked report directory")
+    for marker in sorted(artifacts.glob("vm-*/verified.json")):
+        if marker.parent.is_symlink():
+            continue
+        try:
+            run = read_report(marker)
+            if any(run.get(k) != prepared[k] for k in ("profile", "revision", "images")):
+                continue
+            suite, count = run.get("suite"), run.get("runs")
+            if (suite not in ("smoke", "benchmark", "cycle", "sdk") or type(count) is not int
+                    or not 1 <= count <= 10 or (suite == "cycle" and count != 3)
+                    or (suite == "benchmark" and count < 3)):
+                continue
+            for index in range(1, count + 1):
+                report = read_report(marker.with_name("report.json" if index == 1 else f"report-{index}.json"))
+                if any(report.get(k) != prepared[k] for k in ("profile", "revision")):
+                    raise ValueError("Report mismatch")
+                if suite == "cycle":
+                    if report.get("phase") != str(index) or report.get("passed") is not True or report["error"] is not None:
+                        raise ValueError("Invalid recovery report")
+                elif suite == "benchmark":
+                    parse_benchmark("HOMESTEAD_BENCH " + json.dumps(report) + "\nPower down", 0)
+                    if report["native"] is not True:
+                        raise ValueError("Native benchmark required")
+                else:
+                    required = MINIMAL_CHECKS if prepared["profile"] == "core" else EXPECTED_SMOKE_CHECKS
+                    if suite == "sdk":
+                        required = required | SDK_CHECKS
+                    checks = report.get("checks")
+                    if (report.get("passed") is not True or report.get("validated_inventories") != 3
+                            or not isinstance(checks, dict) or set(checks) != required
+                            or not all(value is True for value in checks.values())):
+                        raise ValueError("Invalid smoke report")
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError):
+            # Failed or incomplete prior runs never satisfy an acceptance gate.
+            continue
+        passed[suite] = {"report": marker.parent.name, "runs": count}
+    if not {"smoke", "cycle", "benchmark"} <= passed.keys():
+        raise ValueError("Run smoke, cycle and three benchmark boots on this build before export")
+    return passed
+
+
+def publish_directory(stage, destination):
+    """Atomically refuse collisions, including empty directories and dangling links."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    src, dst = os.fsencode(stage), os.fsencode(destination)
+    if sys.platform == "darwin":
+        rc = libc.renamex_np(src, dst, 0x4)  # RENAME_EXCL
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rc = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
+    else:
+        raise RuntimeError("No exclusive directory rename available")
+    if rc != 0:
+        raise OSError(ctypes.get_errno(), "Cannot publish installation exclusively")
+
+
+def export_installation(args, revision):
+    prepared = remote(args, "export", revision)
+    if prepared["revision"] != revision or prepared["profile"] != args.profile:
+        raise ValueError("Unexpected profile or revision")
+    reports = evidence(ROOT / ".artifacts", prepared)
+    destination = ROOT.parent / ("boot-" + args.boot_id)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Refusing to replace a boot directory")
+    with tempfile.TemporaryDirectory(prefix=".homestead-new-", dir=ROOT.parent) as tmp:
+        stage = Path(tmp)
+        transfer_images(args, prepared, stage, {"rootfs.ext2", "bzImage"})
+        sums = []
+        for name, expected in prepared["images"].items():
+            with (stage / name).open("r+b") as f:
+                os.fsync(f.fileno())
+                if hashlib.file_digest(f, "sha256").hexdigest() != expected:
+                    raise RuntimeError("Installation read-back mismatch")
+            sums.append(f"{expected}  {name}")
+        (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+        metadata = {k: prepared[k] for k in ("profile", "revision", "images")}
+        (stage / "installation.json").write_text(json.dumps(dict(metadata, tests=reports), indent=2) + "\n")
+        for name in ("installation.json", "SHA256SUMS"):
+            with (stage / name).open("r+b") as f:
+                os.fsync(f.fileno())
+        publish_directory(stage, destination)
+    print(f"Verified pristine installation in {destination.name}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test"])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test"])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -245,22 +373,27 @@ def main():
     p.add_argument("--accel", choices=["hvf", "kvm", "tcg"], default="hvf" if platform.system() == "Darwin" else "kvm")
     p.add_argument("--timeout", type=int, default=240)
     p.add_argument("--revision", help="Smoke-test an already built input revision")
+    p.add_argument("--boot-id", help="New three-digit local boot directory for validated export")
     p.add_argument("--key-id", help="SHA-256 of a release public key for explicit trust management")
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
+    if ((args.action == "export" and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
+            (args.action != "export" and args.boot_id is not None)):
+        p.error("export requires --boot-id NNN")
     if args.key_id and (args.action not in {"trust-init", "trust-rollover", "trust-retire"} or not re.fullmatch("[0-9a-f]{64}", args.key_id)):
         p.error("--key-id requires an explicit trust operation and the complete public key fingerprint")
     if args.action == "cycle" and args.runs != 1:
         p.error("cycle automatically performs three boots")
     if args.sdk and args.action != "smoke":
         p.error("--sdk requires smoke")
-    if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk"} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
-        p.error("--revision requires smoke, benchmark, cycle or sdk and a complete input digest")
+    if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export"} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
+        p.error("--revision requires smoke, benchmark, cycle, export or sdk and a complete input digest")
     if args.action in {"native-test", "fmt", "lock", "sdk-test"}:
         return native_test(args)
     if args.action == "test":
         subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, "reference/test_hardware-v1.py"], cwd=ROOT, check=True)
         return
     if args.action in {"doctor", "bootstrap"}:
         print(json.dumps(remote(args, args.action), indent=2))
@@ -284,6 +417,8 @@ def main():
     if shutil.disk_usage(ROOT).free < 12 * 2**30:
         raise RuntimeError("At least 12 GiB free host space required for disposable VM artifacts")
     os.umask(0o077)
+    if args.action == "export":
+        return export_installation(args, revision)
     bench = args.action == "benchmark"
     cycle = args.action == "cycle"
     prepared = (remote(args, "bench-image", revision, (ROOT / "scripts/guest_benchmark.rs").read_bytes())
@@ -294,16 +429,7 @@ def main():
     expected_media = {"rootfs.ext2", "bzImage"}
     if args.sdk:
         expected_media.add("native-sdk.ext2")
-    if set(prepared["images"]) != expected_media:
-        raise RuntimeError("Unexpected image names")
-    for name, checksum in prepared["images"].items():
-        with subprocess.Popen(docker_command(args) + ["exec", "-u", "builder", args.container,
-                               "gzip", "-1", "-c", prepared["directory"] + "/" + name], stdout=subprocess.PIPE) as transfer:
-            with gzip.GzipFile(fileobj=transfer.stdout) as reader:
-                actual = sparse_export(reader, directory / name)
-            if transfer.wait() != 0 or actual != checksum:
-                raise RuntimeError("Exported image checksum mismatch or transport failure")
-        print(f"Verified {name}", flush=True)
+    transfer_images(args, prepared, directory, expected_media)
     if cycle:
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw", "-b",
                         str(directory / "rootfs.ext2"), str(directory / "cycle.qcow2")], check=True)
@@ -321,6 +447,9 @@ def main():
     remote(args, "release-image", revision, run=Path(prepared["directory"]).name)
     for name in expected_media:
         (directory / name).unlink()
+    (directory / "verified.json").write_text(json.dumps(dict(
+        profile=args.profile, revision=revision, images=prepared["build_images"],
+        suite="sdk" if args.sdk else args.action, runs=3 if cycle else args.runs)) + "\n")
     print(f"Released disposable images. Reports in {directory.name}", flush=True)
 
 

@@ -36,4 +36,23 @@ define HOMESTEAD_CORE_INSTALL_INIT_SYSTEMD
 		$(TARGET_DIR)/etc/systemd/system/multi-user.target.wants/homestead-core.service
 endef
 
+# Keep native ip route and read-only smartctl. Their upstream packages
+# also install an interpreter wrapper and continuous monitoring by default.
+# Finalize only the isolated Core target, before applying owner overlays.
+ifeq ($(BR2_PACKAGE_HOMESTEAD_CORE),y)
+ifneq ($(BR2_PACKAGE_PYTHON3),y)
+define HOMESTEAD_CORE_MINIMAL_TARGET
+	$(RM) $(TARGET_DIR)/usr/lib/libstdc++.so.6.0.32-gdb.py \
+		$(TARGET_DIR)/usr/sbin/routel $(TARGET_DIR)/usr/sbin/smartd \
+		$(TARGET_DIR)/usr/lib/systemd/system/smartd.service
+	for file in smartd.conf smartd_warning.sh; do \
+		if cmp -s $(TARGET_DIR)/etc/$$file $(SMARTMONTOOLS_DIR)/$$file; then \
+			$(RM) $(TARGET_DIR)/etc/$$file; \
+		fi; \
+	done
+endef
+TARGET_FINALIZE_HOOKS += HOMESTEAD_CORE_MINIMAL_TARGET
+endif
+endif
+
 $(eval $(generic-package))

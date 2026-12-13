@@ -55,7 +55,9 @@ fn measure() {
     let (total, idle) = cpu();
     sleep(Duration::from_secs(5));
     let (t2, i2) = cpu();
-    let busy = 100. * (1. - (i2 - idle) as f64 / (t2 - total) as f64);
+    let total_ticks = t2 - total;
+    let busy_ticks = total_ticks - (i2 - idle);
+    let busy = 100. * busy_ticks as f64 / total_ticks as f64;
     let memory = read("/proc/meminfo");
     let kb = |key| {
         num(memory
@@ -102,9 +104,33 @@ fn measure() {
         }
         samples.push(us);
     }
-    let mut extra = String::new();
+    let mut extra = format!(",\"sample_ticks\":{total_ticks},\"busy_ticks\":{busy_ticks}");
     if let Ok(core) = fs::metadata("/usr/bin/homestead-core") {
-        extra = format!(",\"manager_bytes\":{}", core.len());
+        let pid = query(
+            "systemctl",
+            &["show", "homestead-core.service", "-p", "MainPID", "--value"],
+        );
+        assert_eq!(pid.trim(), "0");
+        let units = query(
+            "systemctl",
+            &[
+                "--no-legend",
+                "--plain",
+                "--type=service",
+                "--state=running",
+                "list-units",
+            ],
+        );
+        let names: Vec<_> = units
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        assert!(!names.iter().any(|s| s.starts_with("homestead-managed@")));
+        extra.push_str(&format!(
+            ",\"manager_bytes\":{},\"core_main_pid\":0,\"running_services\":{}",
+            core.len(),
+            names.len()
+        ));
         for (property, key) in [
             ("CPUUsageNSec", "first_boot_cpu_ns"),
             ("MemoryPeak", "first_boot_peak_bytes"),

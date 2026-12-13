@@ -1,4 +1,6 @@
 //! Cross-built offline VM acceptance binary. Never installed in the shipping root.
+#[path = "homestead-check/recovery.rs"]
+mod recovery;
 #[path = "homestead-check/smoke.rs"]
 mod smoke;
 use serde_json::{json, Value};
@@ -123,7 +125,7 @@ fn integration(checks: &mut Checks) -> Result<()> {
     check(
         checks,
         "core_install",
-        imported["packages"] == 4
+        imported["packages"] == 5
             && version() == "1.0.0"
             && install["plan"]["order"].as_array().is_some_and(|p| {
                 p.iter()
@@ -180,7 +182,7 @@ fn integration(checks: &mut Checks) -> Result<()> {
         "core_recovery",
         safe && core(&["verify"])?["receipt"]["generation"] == boot,
     )?;
-    Ok(())
+    recovery::live(checks, boot)
 }
 
 fn main() {
@@ -402,7 +404,11 @@ fn sdk(checks: &mut Checks) -> Result<()> {
     .map_err(|_| "sdk_mount")?;
     let imported = core(&["import", media])?;
     check(checks, "sdk_import", imported["packages"] == 2)?;
-    let installed = core(&["install", "native-cmake"])?;
+    let baseline = core(&["verify"])?["receipt"]["generation"]
+        .as_str()
+        .ok_or("sdk_generation")?
+        .to_owned();
+    let installed = core(&["install", "native-cmake", "fixture-service"])?;
     check(
         checks,
         "sdk_install",
@@ -439,7 +445,39 @@ fn sdk(checks: &mut Checks) -> Result<()> {
         "sdk_detached",
         !Path::new(CURRENT).join("tree/sdk").exists(),
     )?;
-    Ok(())
+    // Exercise a real, large SDK generation after detaching its original media.
+    use std::os::unix::fs::MetadataExt;
+    core(&[
+        "recover",
+        installed["generation"].as_str().ok_or("sdk_generation")?,
+    ])?;
+    let storage = || {
+        core(&["history"])?["storage"]["bytes"]
+            .as_u64()
+            .ok_or("sdk_storage")
+    };
+    let compiler = Path::new(CURRENT).join("tree/sdk/bin/cargo");
+    let before = fs::metadata(&compiler).map_err(|_| "sdk_metadata")?;
+    let size = storage()?;
+    core(&["config", "fixture-service", "mode", "verify"])?;
+    let after = fs::metadata(&compiler).map_err(|_| "sdk_metadata")?;
+    let growth = storage()?.saturating_sub(size);
+    check(
+        checks,
+        "sdk_shared_payload",
+        before.ino() == after.ino()
+            && before.dev() == after.dev()
+            && after.nlink() >= 3
+            && growth < 16 * 1024 * 1024
+            && core(&["verify"])?["verified_payloads"] == true,
+    )?;
+    core(&["recover", &baseline])?;
+    check(
+        checks,
+        "sdk_restored",
+        !Path::new(CURRENT).join("tree/sdk").exists()
+            && core(&["verify"])?["receipt"]["generation"] == baseline,
+    )
 }
 
 // Three separate boots share one disposable qcow2 overlay. Never run this

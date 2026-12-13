@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = importlib.util.spec_from_file_location("hardware", ROOT / "homestead-overlay/usr/lib/homestead/hardware.py")
+SPEC = importlib.util.spec_from_file_location("hardware", ROOT / "reference/hardware-v1.py")
 hw = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(hw)
 
@@ -143,7 +143,9 @@ class InventoryTests(unittest.TestCase):
                  ("import sys; sys.stderr.write('Permission denied PRIVATE'); sys.exit(1)", "permission_denied", None)]
         for code, status, reason in cases:
             with self.subTest(status=status, reason=reason), patch.dict(hw.COMMANDS, {"fixture": ["fixture", "-c", code]}), patch.object(hw.shutil, "which", return_value=sys.executable):
-                report, out = hw.run_tool("fixture", timeout=0.2, limit=1024)
+                # Only the deliberate sleep exercises a short deadline. Under
+                # builder load interpreter startup can itself exceed 200 ms.
+                report, out = hw.run_tool("fixture", timeout=0.2 if reason == "timeout" else 4, limit=1024)
                 self.assertEqual(report["status"], status)
                 self.assertEqual(report.get("reason"), reason)
                 self.assertEqual(out, "")

@@ -7,6 +7,7 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -76,6 +77,9 @@ class WorkflowTests(unittest.TestCase):
     def test_rejects_unsafe_archive_members_before_writes(self):
         for name, kind in (("../escape", tarfile.REGTYPE), ("/escape", tarfile.REGTYPE),
                            ("homestead-overlay/etc/shadow", tarfile.REGTYPE),
+                           ("native/signing.key", tarfile.REGTYPE),
+                           ("native/credentials/config", tarfile.REGTYPE),
+                           ("homestead-overlay/.env.local", tarfile.REGTYPE),
                            ("homestead-overlay/link", tarfile.SYMTYPE),
                            ("unrelated", tarfile.REGTYPE)):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
@@ -157,12 +161,102 @@ class WorkflowTests(unittest.TestCase):
             return "HOMESTEAD_BENCH " + json.dumps(fields) + "\nPower down"
         self.assertEqual(host.parse_benchmark(result(data), 0), data)
         for update in [dict(idle_busy_pct=101), dict(default_us=[10]), dict(native=1),
-                       dict(root_used_kib=-1), dict(no_tools_us=[False]*11)]:
+                       dict(root_used_kib=-1), dict(no_tools_us=[False]*11),
+                       dict(sample_ticks=0), dict(sample_ticks=2000, busy_ticks=100),
+                       dict(core_main_pid=15), dict(core_main_pid=False)]:
             with self.assertRaises(RuntimeError):
                 host.parse_benchmark(result(data | update), 0)
         for output in [result(data)*2, result(data).replace("Power down", "")]:
             with self.assertRaises(RuntimeError):
                 host.parse_benchmark(output, 0)
+
+    def test_pristine_ext4_accounting_deducts_filesystem_overhead(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "root.ext2"
+            image.write_bytes(bytes(40960))
+            values = "Block count: 10\nBlock size: 4096\nOverhead clusters: 2\nFree blocks: 5\n"
+            with patch.object(builder.subprocess, "check_output", return_value=values):
+                self.assertEqual(builder.footprint(image), dict(image_bytes=40960, allocated_bytes=20480,
+                    filesystem_overhead_bytes=8192, installed_bytes=12288))
+
+    def test_python_free_scan_blocks_launchers_links_and_elf_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "usr/bin/app"
+            app.parent.mkdir(parents=True)
+            app.write_bytes(b"\x7fELF")
+            with patch.object(builder.subprocess, "check_output", return_value=b"libc.so"):
+                self.assertEqual(builder.validate_minimal(root), 1)
+                for name, data in [("foo.py", b""), ("tool", b"#!/usr/bin/env python3\n"),
+                                   ("libpython3.13.so", b"")]:
+                    p = app.with_name(name)
+                    p.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        builder.validate_minimal(root)
+                    p.unlink()
+                app.with_name("link").symlink_to("python3")
+                with self.assertRaises(ValueError):
+                    builder.validate_minimal(root)
+                app.with_name("link").unlink()
+            with patch.object(builder.subprocess, "check_output", return_value=b"libpython3.so"):
+                with self.assertRaises(ValueError):
+                    builder.validate_minimal(root)
+
+    def test_export_uses_matching_pristine_images_and_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            artifacts = root / ".artifacts"
+            data = {"bzImage": b"kernel", "rootfs.ext2": b"pristine"}
+            prepared = dict(profile="core", revision="a"*64,
+                            images={name:hashlib.sha256(value).hexdigest() for name,value in data.items()})
+            args = SimpleNamespace(boot_id="003", profile="core")
+            for index, (suite,runs) in enumerate([("smoke",1), ("cycle",3), ("benchmark",3)]):
+                with self.assertRaises(ValueError):
+                    host.evidence(artifacts,prepared)
+                marker = artifacts / ("vm-" + str(index)) / "verified.json"
+                marker.parent.mkdir(parents=True)
+                marker.write_text(json.dumps(dict(prepared, suite=suite, runs=runs)))
+                with self.assertRaises(ValueError):
+                    host.evidence(artifacts, prepared)
+                for n in range(1, runs + 1):
+                    path = marker.with_name("report.json" if n == 1 else f"report-{n}.json")
+                    row = dict(profile="core", revision=prepared["revision"], passed=True)
+                    if suite == "smoke":
+                        row.update(checks=dict.fromkeys(host.MINIMAL_CHECKS, True), validated_inventories=3)
+                    elif suite == "cycle":
+                        row.update(phase=str(n), error=None)
+                    else:
+                        row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
+                                   idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)
+                    path.write_text(json.dumps(row))
+            host.evidence(artifacts,prepared)
+            path.write_text(json.dumps(dict(row, native=False)))
+            with self.assertRaises(ValueError):
+                host.evidence(artifacts, prepared)
+            path.write_text(json.dumps(row))
+            with self.assertRaises(ValueError):
+                host.evidence(artifacts,dict(prepared,images={"bzImage":"changed"}))
+            def copy(_args, source, directory, expected):
+                self.assertEqual(expected,set(data))
+                for name, payload in data.items():
+                    (directory/name).write_bytes(payload)
+            with patch.object(host, "ROOT", root), patch.object(host, "remote", return_value=prepared), \
+                    patch.object(host, "transfer_images", side_effect=copy), patch("builtins.print"):
+                host.export_installation(args,prepared["revision"])
+                with self.assertRaises(ValueError):
+                    host.export_installation(args,prepared["revision"])
+            self.assertEqual((root.parent / "boot-003/rootfs.ext2").read_bytes(), b"pristine")
+
+    def test_export_exclusive_even_if_empty_directory_appears(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage, existing = Path(tmp) / "new", Path(tmp) / "old"
+            stage.mkdir()
+            existing.mkdir()
+            inode = existing.stat().st_ino
+            with self.assertRaises(FileExistsError):
+                host.publish_directory(stage, existing)
+            self.assertEqual(existing.stat().st_ino, inode)
+            self.assertTrue(stage.is_dir())
 
     def test_sparse_export_preserves_data_length_and_checksum(self):
         data = b"kernel" + bytes(2 * 1024 * 1024) + b"filesystem" + bytes(1024 * 1024)

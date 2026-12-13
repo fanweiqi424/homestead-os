@@ -18,7 +18,10 @@ def summary(directory):
         parse_benchmark("HOMESTEAD_BENCH " + json.dumps(row) + "\nPower down", 0)
     result = {"revision": rows[0]["revision"], "acceleration": rows[0]["acceleration"],
               "native": rows[0]["native"], "boots": len(rows)}
-    optional = ("manager_bytes", "first_boot_cpu_ns", "first_boot_peak_bytes")
+    optional = ("manager_bytes", "first_boot_cpu_ns", "first_boot_peak_bytes", "running_services")
+    if all("sample_ticks" in r for r in rows):
+        result["sample_ticks"] = sum(r["sample_ticks"] for r in rows)
+        result["busy_ticks"] = sum(r["busy_ticks"] for r in rows)
     for key in ("collector_bytes", "multi_user_us", "idle_used_kib", "idle_busy_pct",
                 "root_used_kib", "default_us", "no_tools_us", "diagnostics_us", *optional):
         if key in optional and not all(type(row.get(key)) is int and row[key] > 0 for row in rows):

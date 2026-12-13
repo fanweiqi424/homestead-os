@@ -80,6 +80,13 @@ manual builds. Download commands are disabled: missing cached dependencies fail
 and require a separately authorized acquisition step. Incremental output and
 compiler cache are reused; no clean or full rebuild is performed automatically.
 
+The minimal configuration keeps device mapper for cryptsetup and leaves
+the full LVM management suite in engineering. A Buildroot finalization hook
+excludes GCC's Python debugger helper, the `routel` Python wrapper and
+continuous smartd monitoring. Use `ip route` and `smartctl` for on-demand
+queries. The hook runs before the owner overlay. It removes packaged smartd
+configuration only when byte-identical to the upstream default.
+
 The Core build selects Buildroot's cached `host-gettext-gnu` provider
 on the make command line. This keeps target NLS disabled while supplying
 the build host's message tool without a separate gettext-tiny download.
@@ -106,6 +113,22 @@ are outside the workflow.
 This is a repeatable recipe and verified incremental workflow, not yet a claim
 that independent clean builds produce byte-identical images. That requires
 two isolated clean builds and comparison, including filesystem metadata.
+
+## Exporting a validated installation
+
+The builder records the clean ext4 allocation and checks minimal target files
+for Python interpreters, launchers, bytecode and ELF dependencies. The VM
+runner binds successful evidence to both pristine image digests and the
+profile. Run `smoke`, `cycle` and `benchmark --runs 3` on the same image pair.
+Optional SDK validation is separate.
+
+`python3 scripts/homestead.py export --boot-id 003 --docker-context desktop-linux`
+exports the original, uninjected files into a new sibling `boot-003` directory.
+Choose an unused three-digit number. Transfer is sparse and SHA-256 verified.
+The command reads back the SSD files, writes local checksums and provenance,
+and publishes the new directory by rename. It cannot replace any existing
+boot or checkpoint directory. The exported root inherits local authentication
+and must stay private.
 
 ## Native validation
 

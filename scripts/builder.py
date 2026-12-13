@@ -15,12 +15,59 @@ import tempfile
 import time
 
 AUTH_KEYS = {"BR2_TARGET_ENABLE_ROOT_LOGIN", "BR2_TARGET_GENERIC_ROOT_PASSWD"}
-FORBIDDEN = {"shadow", "gshadow", "passwd", "machine-id", ".env", ".config"}
+FORBIDDEN = {"shadow", "gshadow", "passwd", "machine-id", ".env", ".config", "secrets",
+             "credentials", ".git", ".ssh", ".aws", "trust.json"}
 
 
 def digest(path):
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def footprint(image):
+    """Report ext4 allocations without mounting the root or exposing its identifiers."""
+    data = subprocess.check_output(["dumpe2fs", "-h", image], stderr=subprocess.DEVNULL,
+                                   text=True, env=dict(os.environ, LC_ALL="C"))
+    fields = {name: int(value) for name, value in re.findall(
+        r"^(Block count|Free blocks|Overhead clusters|Block size|Cluster size):\s+([0-9]+)\s*$", data, re.M)}
+    block = fields["Block size"]
+    used = (fields["Block count"] - fields["Free blocks"]) * block
+    overhead = fields["Overhead clusters"] * fields.get("Cluster size", block)
+    if not 0 < overhead < used <= image.stat().st_size:
+        raise ValueError("Invalid ext4 accounting")
+    return {"image_bytes": image.stat().st_size, "allocated_bytes": used,
+            "filesystem_overhead_bytes": overhead, "installed_bytes": used - overhead}
+
+
+def validate_minimal(target):
+    """Reject interpreter files, Python launchers and ELF dependencies throughout the target."""
+    unwanted = {"gcc", "g++", "cmake", "make", "rustc", "cargo", "ninja", "postgres", "psql",
+                "homestead-check", "homestead-smoke.service", "postgresql.service",
+                "smartd", "smartd.service", "lvm2-monitor.service", "lvm-devices-import.path"}
+    elfs = 0
+    for path in target.rglob("*"):
+        name = path.name.lower()
+        if (name in unwanted or name.endswith((".py", ".pyc", ".pyo"))
+                or name.startswith(("libpython", "python3")) or name in {"python", "pip", "pip3", "__pycache__"}):
+            raise ValueError("Unexpected interpreter, QA or engineering file in Core")
+        if path.is_symlink():
+            if "python" in path.readlink().name.lower():
+                raise ValueError("Unexpected Python link in Core")
+            continue
+        if not path.is_file() or not path.is_relative_to(target / "usr"):
+            continue
+        with path.open("rb") as f:
+            prefix = f.read(256)
+        if prefix.startswith(b"#!") and b"python" in prefix.splitlines()[0].lower():
+            raise ValueError("Unexpected Python launcher in Core")
+        if prefix.startswith(b"\x7fELF"):
+            elfs += 1
+            linkage = subprocess.check_output(["readelf", "-d", path], stderr=subprocess.DEVNULL)
+            if b"libpython" in linkage.lower():
+                raise ValueError("Unexpected Python runtime dependency in Core")
+    if not elfs:
+        raise ValueError("No target ELF files found")
+    return elfs
 
 
 def config_values(text):
@@ -68,6 +115,7 @@ def unpack_inputs(data, destination):
                        p.parts[0] in {"homestead-overlay", "homestead-kernel", "build", "scripts", "native"})
             if (not m.isfile() or p.is_absolute() or ".." in p.parts or
                     any(x in FORBIDDEN for x in p.parts) or not allowed or
+                    p.suffix.lower() in {".key", ".pem", ".token", ".pfx", ".p12"} or p.name.startswith(".env") or
                     m.name in seen or m.size > 2**20):
                 raise ValueError("Unsafe build input archive")
             seen.add(m.name)
@@ -168,7 +216,7 @@ def release_image(state, run_id, revision):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "bench-image", "sdk-image", "cycle-image", "release-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "bench-image", "sdk-image", "cycle-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
     parser.add_argument("--profile", choices=("core", "engineering"), default="core")
     parser.add_argument("--revision")
@@ -290,7 +338,7 @@ def main():
                 if configured.get("BR2_PACKAGE_HOMESTEAD_CORE") != "y":
                     raise RuntimeError("Native Core package not selected")
                 if minimal and any(configured.get("BR2_PACKAGE_" + name) == "y"
-                                   for name in ("PYTHON3", "POSTGRESQL", "MAKE")):
+                                   for name in ("PYTHON3", "POSTGRESQL", "MAKE", "LVM2_STANDARD_INSTALL")):
                     raise RuntimeError("Unexpected engineering dependency in minimal configuration")
                 previous = config_values(auth_source)
                 for key in AUTH_KEYS:
@@ -339,6 +387,9 @@ def main():
                       "images": {n: digest(images / n) for n in ("bzImage", "rootfs.ext2")}}
             result["profile"] = args.profile
             result["release"] = release
+            result["footprint"] = footprint(images / "rootfs.ext2")
+            if minimal:
+                result["python_free_elfs"] = validate_minimal(target)
             (work / "last-build.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result))
             return
@@ -377,13 +428,17 @@ def main():
                 (scratch / "record").replace(work / "last-build.json")
             print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256")}))
             return
-        if args.action in {"test-image", "bench-image", "sdk-image", "cycle-image"}:
+        if args.action in {"test-image", "bench-image", "sdk-image", "cycle-image", "export"}:
             record = json.loads((work / "last-build.json").read_text())
             if record["revision"] != args.revision:
                 raise ValueError("Build the current inputs before testing")
             images = source / "output/images"
             if any(digest(images / n) != h for n, h in record["images"].items()):
                 raise ValueError("Built images changed since recorded build")
+            if args.action == "export":
+                print(json.dumps({"directory": str(images), "revision": args.revision,
+                                  "profile": args.profile, "images": record["images"]}))
+                return
             run = state / "test-images" / str(time.time_ns())
             run.mkdir(parents=True)
             (run / "revision").write_text(args.revision)
@@ -446,6 +501,7 @@ def main():
                 if r.stdout != expected.read_bytes():
                     raise RuntimeError("Disposable test injection failed")
             print(json.dumps({"directory": str(run), "revision": args.revision,
+                              "build_images": record["images"],
                               "images": {n: digest(run / n) for n in media}}))
 
 
