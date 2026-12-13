@@ -1,6 +1,7 @@
 [Unit]
 Description=Verify Homestead components and select hardware profile
-After=local-fs.target systemd-udev-trigger.service
+After=local-fs.target systemd-udev-trigger.service homestead-offline-firewall.service
+Requires=homestead-offline-firewall.service
 Before=multi-user.target
 ConditionPathExists=/usr/bin/homestead-core
 

@@ -1,4 +1,4 @@
-//! Kernel-enforced project quotas on an isolated ext4 workspace. Quota changes
+//! Kernel-enforced project and UID quotas on an isolated ext4 workspace. Quota changes
 //! always shrink first. A durable intent lets unlock reconcile an interrupted edit.
 use homestead_core::{crypto, fail, private, Result};
 use serde::{Deserialize, Serialize};
@@ -11,10 +11,16 @@ use std::{
 
 const MIB: u64 = 1024 * 1024;
 const PRJQUOTA: i32 = 2; // linux/quota.h
+const USRQUOTA: i32 = 0;
 const INODES_PER_MIB: u64 = 32;
 const CONTROL_RESERVE: u64 = 48 * MIB;
-pub(super) const PROJECTS: [(&str, u32); 3] =
-    [("human", 2101), (".pilot", 2102), ("exchange", 2103)];
+const PROJECTS: [(&str, u32); 4] = [
+    ("human", 2101),
+    (".pilot", 2102),
+    ("exchange", 2103),
+    (".control", 2104),
+];
+type Target = (i32, u32);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -45,12 +51,24 @@ struct Usage {
 struct Budget {
     bytes: u64,
     inodes: u64,
-    used: [Usage; 3],
+    used: [Usage; 6],
 }
 
 impl Allocation {
     fn sizes(&self) -> [u64; 3] {
         [self.human_mib, self.pilot_mib, self.exchange_mib]
+    }
+    fn enforced(&self) -> [u64; 6] {
+        // UID and project limits cover the same files. Only the first three
+        // plus the fixed control reserve consume distinct capacity.
+        [
+            self.human_mib,
+            self.pilot_mib,
+            self.exchange_mib,
+            32,
+            self.human_mib,
+            self.pilot_mib.saturating_add(self.exchange_mib),
+        ]
     }
     fn digest(&self) -> Result<String> {
         crypto::hash(&serde_json::to_vec(self)?)
@@ -63,10 +81,10 @@ impl Allocation {
             return fail("invalid_allocation");
         }
         let sum = sizes.iter().sum::<u64>();
-        if sum * MIB + CONTROL_RESERVE > b.bytes || sum * INODES_PER_MIB + 1024 > b.inodes {
+        if sum * MIB + CONTROL_RESERVE > b.bytes || sum * INODES_PER_MIB + 1536 > b.inodes {
             return fail("over_capacity");
         }
-        for (size, used) in sizes.iter().zip(&b.used) {
+        for (size, used) in self.enforced().iter().zip(&b.used) {
             if size * MIB < used.bytes || size * INODES_PER_MIB < used.inodes {
                 return fail("allocation_in_use");
             }
@@ -87,15 +105,31 @@ impl Resize {
     }
 }
 
-fn request(mount: &File, project: u32, cmd: i32, q: &mut libc::dqblk) -> Result<()> {
+fn targets() -> Result<[Target; 6]> {
+    let human = super::vault::id("-u", "hshuman")?;
+    let pilot = super::vault::id("-u", "hsworkspace")?;
+    if human == pilot {
+        return fail("workspace_identity");
+    }
+    Ok([
+        (PRJQUOTA, PROJECTS[0].1),
+        (PRJQUOTA, PROJECTS[1].1),
+        (PRJQUOTA, PROJECTS[2].1),
+        (PRJQUOTA, PROJECTS[3].1),
+        (USRQUOTA, human),
+        (USRQUOTA, pilot),
+    ])
+}
+
+fn request(mount: &File, (kind, id): Target, cmd: i32, q: &mut libc::dqblk) -> Result<()> {
     // Linux quotactl_fd accepts a descriptor on this mount. No path or
     // caller-specified block device can be substituted after validation.
     if unsafe {
         libc::syscall(
             libc::SYS_quotactl_fd,
             mount.as_raw_fd(),
-            libc::QCMD(cmd, PRJQUOTA),
-            project,
+            libc::QCMD(cmd, kind),
+            id,
             q as *mut libc::dqblk,
         )
     } != 0
@@ -109,7 +143,7 @@ fn request(mount: &File, project: u32, cmd: i32, q: &mut libc::dqblk) -> Result<
     Ok(())
 }
 
-fn usage(file: &File, project: u32) -> Result<Usage> {
+fn usage(file: &File, project: Target) -> Result<Usage> {
     let mut q: libc::dqblk = unsafe { std::mem::zeroed() };
     request(file, project, libc::Q_GETQUOTA, &mut q)?;
     Ok(Usage {
@@ -125,9 +159,9 @@ fn budget(file: &File) -> Result<Budget> {
     if unsafe { libc::fstatvfs(file.as_raw_fd(), &mut stat) } != 0 {
         return fail("workspace_capacity");
     }
-    let mut used = [Usage::default(); 3];
-    for (i, (_, project)) in PROJECTS.iter().enumerate() {
-        used[i] = usage(file, *project)?;
+    let mut used = [Usage::default(); 6];
+    for (i, target) in targets()?.into_iter().enumerate() {
+        used[i] = usage(file, target)?;
     }
     Ok(Budget {
         bytes: stat.f_blocks.saturating_mul(stat.f_frsize),
@@ -174,7 +208,7 @@ fn project_dirs(root: &Path, init: bool) -> Result<()> {
 fn verify(file: &File, allocation: &Allocation) -> Result<Budget> {
     let b = budget(file)?;
     allocation.validate(&b)?;
-    for (size, used) in allocation.sizes().iter().zip(&b.used) {
+    for (size, used) in allocation.enforced().iter().zip(&b.used) {
         if used.limit_kib != size * 1024 || used.inode_limit != size * INODES_PER_MIB {
             return fail("quota_mismatch");
         }
@@ -185,8 +219,9 @@ fn verify(file: &File, allocation: &Allocation) -> Result<Budget> {
 fn apply(file: &File, allocation: &Allocation) -> Result<()> {
     let b = budget(file)?;
     allocation.validate(&b)?;
+    let quotas = targets()?;
     for shrink in [true, false] {
-        for (i, size) in allocation.sizes().into_iter().enumerate() {
+        for (i, size) in allocation.enforced().into_iter().enumerate() {
             let old = b.used[i].limit_kib;
             if shrink != (old == 0 || size * 1024 < old) {
                 continue;
@@ -195,7 +230,7 @@ fn apply(file: &File, allocation: &Allocation) -> Result<()> {
             q.dqb_bhardlimit = size * 1024;
             q.dqb_ihardlimit = size * INODES_PER_MIB;
             q.dqb_valid = libc::QIF_LIMITS;
-            request(file, PROJECTS[i].1, libc::Q_SETQUOTA, &mut q)?;
+            request(file, quotas[i], libc::Q_SETQUOTA, &mut q)?;
         }
     }
     if unsafe { libc::syncfs(file.as_raw_fd()) } != 0 {
@@ -245,7 +280,8 @@ pub(super) fn status(root: &Path) -> Result<Value> {
     let b = verify(&File::open(root)?, &current)?;
     Ok(
         json!({"allocation":current,"digest":current.digest()?,"capacity_bytes":b.bytes,
-        "usage":{"human":b.used[0],"pilot":b.used[1],"exchange":b.used[2]}}),
+        "usage":{"human":b.used[0],"pilot":b.used[1],"exchange":b.used[2],"control":b.used[3]},
+        "accounts":{"human":b.used[4],"workspace":b.used[5]}}),
     )
 }
 
@@ -270,6 +306,30 @@ pub(super) fn resize(root: &Path, edit: &Resize) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
+    fn uid_backstops_and_control_budget_are_independent_of_project_ids() {
+        let allocation = Allocation {
+            schema: 1,
+            human_mib: 96,
+            pilot_mib: 16,
+            exchange_mib: 16,
+        };
+        assert_eq!(allocation.enforced(), [96, 16, 16, 32, 96, 32]);
+        let mut b = Budget {
+            bytes: 176 * MIB,
+            inodes: 6400,
+            used: Default::default(),
+        };
+        allocation.validate(&b).unwrap();
+        for i in [3, 4, 5] {
+            b.used[i].bytes = allocation.enforced()[i] * MIB + 1;
+            assert_eq!(
+                allocation.validate(&b).unwrap_err().to_string(),
+                "allocation_in_use"
+            );
+            b.used[i] = Usage::default();
+        }
+    }
+    #[test]
     fn reserve_requires_fresh_explicit_owner_release_and_real_capacity() {
         let old = Allocation {
             schema: 1,
@@ -280,7 +340,7 @@ mod tests {
         let mut b = Budget {
             bytes: 176 * MIB,
             inodes: 6400,
-            used: [Usage::default(); 3],
+            used: [Usage::default(); 6],
         };
         old.validate(&b).unwrap();
         let mut edit = Resize {

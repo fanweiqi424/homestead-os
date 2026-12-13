@@ -6,7 +6,8 @@ HOMESTEAD_CORE_DIR_BASE = $(BR2_EXTERNAL_HOMESTEAD_PATH)/package/homestead-core
 HOMESTEAD_CORE_SITE = $(HOMESTEAD_CORE_DIR_BASE)/src
 HOMESTEAD_CORE_SITE_METHOD = local
 HOMESTEAD_CORE_LICENSE = Not specified
-HOMESTEAD_CORE_DEPENDENCIES = homestead-hardware host-rustc host-openssl openssl kmod libcurl libseccomp
+HOMESTEAD_CORE_DEPENDENCIES = homestead-hardware host-rustc host-openssl openssl kmod libcurl libseccomp \
+	cryptsetup e2fsprogs nftables iproute2
 HOMESTEAD_CORE_RELEASE = $(@D)/target/$(RUSTC_TARGET_NAME)/release
 
 define HOMESTEAD_CORE_USERS
@@ -38,6 +39,8 @@ define HOMESTEAD_CORE_INSTALL_TARGET_CMDS
 endef
 
 define HOMESTEAD_CORE_INSTALL_INIT_SYSTEMD
+	$(INSTALL) -D -m 0644 $(HOMESTEAD_CORE_DIR_BASE)/homestead-offline-firewall.service \
+		$(TARGET_DIR)/usr/lib/systemd/system/homestead-offline-firewall.service
 	$(INSTALL) -D -m 0644 $(HOMESTEAD_CORE_DIR_BASE)/homestead-broker@.service \
 		$(TARGET_DIR)/usr/lib/systemd/system/homestead-broker@.service
 	$(INSTALL) -D -m 0644 $(HOMESTEAD_CORE_DIR_BASE)/workspace.conf \

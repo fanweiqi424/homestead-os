@@ -238,7 +238,14 @@ fn decision(id: &str, expected: &str, approve: bool) -> Result<Value> {
 
 fn cancel(id: &str) -> Result<Value> {
     let path = dir(id)?;
-    private::atomic(&path.join("cancel"), b"stop")?;
+    if private::atomic(&path.join("cancel"), b"stop").is_err() {
+        // Loss of write capacity must not prevent cancellation. BindsTo
+        // tears down the process tree. Reconcile before another attempt.
+        if !systemctl("stop", id)? {
+            return fail("stop_failed");
+        }
+        return Ok(json!({"cancel_requested":true,"reconcile_required":true}));
+    }
     Ok(json!({"cancel_requested":true}))
 }
 
@@ -490,6 +497,16 @@ fn execute(id: &str) -> Result<Value> {
 
 fn run() -> Result<Value> {
     owner()?;
+    // The direct owner CLI also writes task records. Drop all capability
+    // sets before opening them, including the quota override. Linux v3
+    // capset uses two u32 words per set (effective/permitted/inheritable).
+    let header = [0x20080522u32, 0];
+    let none = [0u32; 6];
+    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0
+        || unsafe { libc::syscall(libc::SYS_capset, header.as_ptr(), none.as_ptr()) } != 0
+    {
+        return fail("broker_capabilities");
+    }
     let _workspace = workspace()?;
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();

@@ -1,0 +1,21 @@
+[Unit]
+Description=Enforce loopback-only traffic in the Homestead offline VM
+ConditionKernelCommandLine=homestead.profile=offline-vm
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=network-pre.target homestead-core.service shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/homestead-security firewall
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+LimitCORE=0
+TimeoutStartSec=15
+UMask=0077

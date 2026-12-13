@@ -1,5 +1,7 @@
 //! Owner-only security operations. Provisioning is intentionally confined to
 //! private regular image files in the offline validation VM.
+#[path = "homestead-security/firewall.rs"]
+mod firewall;
 #[path = "homestead-security/quota.rs"]
 mod quota;
 #[path = "homestead-security/vault.rs"]
@@ -61,6 +63,8 @@ fn offline() -> Result<()> {
 
 fn operate(args: &[&str]) -> Result<Value> {
     match args {
+        ["firewall-status"] => firewall::status(),
+        ["repair-firewall"] => firewall::install(true),
         ["provision", size, human, pilot, exchange] => {
             let allocation = quota::Allocation {
                 schema: 1,
@@ -71,7 +75,6 @@ fn operate(args: &[&str]) -> Result<Value> {
             vault::provision(size.parse()?, &allocation)
         }
         ["unlock"] => vault::unlock(),
-        ["lock"] => vault::close(),
         ["status"] => vault::status(),
         ["resize"] => {
             vault::active()?;
@@ -93,6 +96,15 @@ fn run() -> Result<Value> {
     offline()?;
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
+    if args.as_slice() == ["firewall"] {
+        // Deny external traffic even when persistent audit is unavailable.
+        let mut installed = firewall::install(false)?;
+        installed["audit"] = json!(private::mkdir(Path::new(ROOT))
+            .and_then(|_| Journal::open(&Path::new(ROOT).join("audit")))
+            .and_then(|mut j| j.event("firewall", "offline", b"loopback_only"))
+            .is_ok());
+        return Ok(installed);
+    }
     let _lock = private::lock(Path::new("/run/homestead-workspace.lock"))?;
     private::mkdir(Path::new(ROOT))?;
     let mut journal = Journal::open(&Path::new(ROOT).join("audit"));

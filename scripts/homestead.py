@@ -188,7 +188,8 @@ EXPECTED_SMOKE_CHECKS |= {"hardware_diagnostics", "hardware_storage_metadata", "
 SDK_CHECKS = {"sdk_install", "sdk_import", "sdk_rebuild", "sdk_detached", "sdk_shared_payload", "sdk_restored"}
 
 QA_CHECKS = {
-    "security": {"owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit",
+    "security": {"firewall_active", "firewall_enforcement", "firewall_repair",
+                 "owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit", "account_limit",
                  "human_access", "reserve_protected", "approved_resize", "used_space",
                  "stale_resize", "workspace_busy", "isolation", "locked", "wrong_key",
                  "reopened", "checkpoint", "restore_auth", "rollback", "tamper_rejected",

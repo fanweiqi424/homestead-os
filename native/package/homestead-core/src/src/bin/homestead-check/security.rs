@@ -131,6 +131,34 @@ pub(super) fn probe() -> i32 {
     };
     let read = |p: &str| fs::read_to_string(root.join(p)).unwrap_or_default();
     match std::env::args().nth(2).as_deref() {
+        Some("uid_limit") => {
+            // A file owner in the initial user namespace can change a
+            // project ID. The independent UID ceiling must still apply.
+            let path = root.join(".pilot/account-probe");
+            let Ok(mut file) = OpenOptions::new().create_new(true).write(true).open(&path) else {
+                return 44;
+            };
+            if !Command::new("/usr/bin/chattr")
+                .args(["-p", "0"])
+                .arg(&path)
+                .status()
+                .is_ok_and(|s| s.success())
+            {
+                return 45;
+            }
+            let outcome = (0..640)
+                .try_for_each(|_| file.write_all(&[9u8; 65536]))
+                .and_then(|_| file.sync_all());
+            drop(file);
+            if fs::remove_file(path).is_err() {
+                return 46;
+            }
+            if outcome.is_err_and(|e| e.raw_os_error() == Some(libc::EDQUOT)) {
+                42
+            } else {
+                47
+            }
+        }
         Some("fill") => match write() {
             Ok(()) => 0,
             Err(e) if e.raw_os_error() == Some(libc::EDQUOT) => 42,
@@ -163,7 +191,107 @@ pub(super) fn probe() -> i32 {
     }
 }
 
+fn firewall(checks: &mut Checks) -> Result<()> {
+    const NFT: &str = "/usr/sbin/nft";
+    const IP: &str = "/usr/sbin/ip";
+    const PING: &str = "/usr/bin/ping";
+    let healthy = run_cli(&["firewall-status"], b"")?;
+    check(
+        checks,
+        "firewall_active",
+        healthy["input"] == "drop"
+            && healthy["output"] == "drop"
+            && healthy["forward"] == "drop"
+            && healthy["loopback"] == true
+            && output(
+                "systemctl",
+                &["is-active", "homestead-offline-firewall.service"],
+            )?
+            .trim()
+                == "active",
+    )?;
+    // Only the disposable -nic none guest owns these links and namespace.
+    output(IP, &["netns", "add", "hs_qa"])?;
+    output(
+        IP,
+        &[
+            "link", "add", "hsq0", "type", "veth", "peer", "name", "hsq1",
+        ],
+    )?;
+    output(IP, &["link", "set", "hsq1", "netns", "hs_qa"])?;
+    output(IP, &["addr", "add", "192.0.2.1/30", "dev", "hsq0"])?;
+    output(IP, &["link", "set", "hsq0", "up"])?;
+    output(
+        IP,
+        &["-n", "hs_qa", "addr", "add", "192.0.2.2/30", "dev", "hsq1"],
+    )?;
+    output(IP, &["-n", "hs_qa", "link", "set", "hsq1", "up"])?;
+    let counts = || -> Result<[u64; 3]> {
+        let state = output(NFT, &["-n", "list", "table", "inet", "homestead_offline"])?;
+        let list: Vec<u64> = state
+            .lines()
+            .filter_map(|s| s.trim().strip_prefix("counter packets "))
+            .filter_map(|s| s.split_whitespace().next()?.parse().ok())
+            .collect();
+        list.try_into().map_err(|_| "firewall_counters")
+    };
+    let initial = counts()?;
+    let outbound = output(PING, &["-c", "1", "-W", "2", "192.0.2.2"]);
+    let inbound = output(
+        IP,
+        &[
+            "netns",
+            "exec",
+            "hs_qa",
+            PING,
+            "-c",
+            "1",
+            "-W",
+            "2",
+            "192.0.2.1",
+        ],
+    );
+    let delta = counts()?;
+    let local = output(PING, &["-c", "1", "-W", "2", "127.0.0.1"]);
+    output(IP, &["netns", "del", "hs_qa"])?;
+    check(
+        checks,
+        "firewall_enforcement",
+        outbound.is_err()
+            && inbound.is_err()
+            && local.is_ok()
+            && delta[0] > initial[0]
+            && delta[1] > initial[1],
+    )?;
+    output(NFT, &["create", "table", "inet", "hs_qa_sentinel"])?;
+    // Add a redundant deny, never an extra allow. Verify scoped repair.
+    output(
+        NFT,
+        &[
+            "add",
+            "rule",
+            "inet",
+            "homestead_offline",
+            "output",
+            "counter",
+            "drop",
+        ],
+    )?;
+    check(
+        checks,
+        "firewall_repair",
+        reject(&["firewall-status"], b"", "firewall_drift")?
+            && reject(&["firewall"], b"", "firewall_drift")?
+            && run_cli(&["repair-firewall"], b"")? == healthy
+            && run_cli(&["firewall-status"], b"")? == healthy
+            && output(NFT, &["list", "table", "inet", "hs_qa_sentinel"]).is_ok(),
+    )?;
+    output(NFT, &["delete", "table", "inet", "hs_qa_sentinel"])?;
+    Ok(())
+}
+
 pub(super) fn run(checks: &mut Checks) -> Result<()> {
+    firewall(checks)?;
     let root = Path::new(WORK);
     let store = Path::new(STORE);
     let key = private::random().map_err(|_| "random")?;
@@ -210,6 +338,14 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             b"",
             "new_volume_required",
         )?,
+    )?;
+    check(
+        checks,
+        "account_limit",
+        q["accounts"]["workspace"]["limit_kib"] == 32768
+            && q["accounts"]["human"]["limit_kib"] == 98304
+            && q["usage"]["control"]["limit_kib"] == 32768
+            && probe_as("hsworkspace", "uid_limit")? == 42,
     )?;
     let result = invoke(json!({"tool":"write","name":"note.txt","text":DATA}))?;
     invoke(json!({"tool":"publish","name":"note.txt","sha256":result["sha256"]}))?;

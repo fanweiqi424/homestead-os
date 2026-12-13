@@ -86,6 +86,7 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
     }
     if role == Role::Tool {
         property("User=hsworkspace");
+        property("PrivateUsers=yes");
         property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv/homestead/human -/srv/homestead/.control");
         property("ReadWritePaths=/srv/homestead/.pilot /srv/homestead/exchange");
         property("MemoryMax=128M");
@@ -235,6 +236,7 @@ mod tests {
             );
             assert_eq!(role != Role::Tool, prop("DynamicUser=yes"));
             assert_eq!(role == Role::Tool, prop("User=hsworkspace"));
+            assert_eq!(role == Role::Tool, prop("PrivateUsers=yes"));
         }
     }
 }

@@ -139,6 +139,15 @@ fn unmounted() -> Result<()> {
     Ok(())
 }
 
+pub(super) fn id(flag: &str, who: &str) -> Result<u32> {
+    let raw = command("/usr/bin/id", &[flag, who], None)?;
+    let n = std::str::from_utf8(&raw)?.trim().parse::<u32>()?;
+    if n == 0 {
+        return fail("invalid_account");
+    }
+    Ok(n)
+}
+
 fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()> {
     unmounted()?;
     metadata(p)?;
@@ -165,7 +174,7 @@ fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()>
                     "-O",
                     "project,quota",
                     "-E",
-                    "quotatype=prjquota",
+                    "quotatype=usrquota:prjquota",
                     "-m",
                     "0",
                     DEVICE,
@@ -180,7 +189,7 @@ fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()>
                 "-t",
                 "ext4",
                 "-o",
-                "nosuid,nodev,noexec,prjquota",
+                "nosuid,nodev,noexec,usrquota,prjquota",
                 DEVICE,
                 WORK,
             ],
@@ -198,14 +207,6 @@ fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()>
             ] {
                 let folder = root.join(name);
                 fs::create_dir(&folder)?;
-                let id = |flag: &str, who: &str| -> Result<u32> {
-                    let raw = command("/usr/bin/id", &[flag, who], None)?;
-                    let n = std::str::from_utf8(&raw)?.trim().parse::<u32>()?;
-                    if n == 0 {
-                        return fail("invalid_account");
-                    }
-                    Ok(n)
-                };
                 chown(&folder, Some(id("-u", user)?), Some(id("-g", group)?))?;
                 fs::set_permissions(&folder, fs::Permissions::from_mode(mode))?;
             }
