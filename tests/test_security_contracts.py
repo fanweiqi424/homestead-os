@@ -48,6 +48,76 @@ class SecurityContracts(unittest.TestCase):
                         dict(level="review",tool="read"),dict(local,endpoint=api["endpoint"])):
             self.assertFalse(security.is_valid(invalid))
 
+    def test_bounded_storage_settings(self):
+        validator = self.validator("security")
+        config = dict(schema=1, reserve_mib=768, max_volume_mib=4096,
+                      checkpoint_mib=2048, checkpoints=4, retained=2)
+        validator.validate(config)
+        for key, invalid in (("reserve_mib", 0), ("max_volume_mib", 1), ("checkpoint_mib", -1),
+                             ("checkpoints", 0), ("retained", 0), ("retained", True),
+                             ("device", "/dev/vda")):
+            self.assertFalse(validator.is_valid(dict(config, **{key: invalid})))
+
+    def test_mass_storage_requires_pinned_manifest_and_independent_grant(self):
+        policy = dict(schema=1, adapter=dict(kind="local", model="test", runner_sha256=PIN),
+                      permissions={}, max_steps=8, ttl_seconds=120)
+        media = dict(manifest_sha256=PIN, minimum_generation=3)
+        pilot = self.validator("pilot")
+        pilot.validate(dict(policy, covenant=media))
+        for change in ({"mount":"/tmp"}, {"key":"x"}, {"minimum_generation":0},
+                       {"manifest_sha256":None}, {"owner_approved":True}):
+            self.assertFalse(pilot.is_valid(dict(policy, covenant=dict(media, **change))))
+        manifest = dict(domain="homestead.covenant.media.v1", generation=3, identity=PIN)
+        pilot.validate(manifest)
+        for change in ({"private_key":"x"}, {"generation":0}, {"domain":"owner"}, {"tools":["write"]}):
+            self.assertFalse(pilot.is_valid(dict(manifest, **change)))
+
+    def test_owner_challenge_has_a_distinct_domain_and_all_task_bindings(self):
+        pilot = self.validator("pilot")
+        challenge = dict(domain="homestead.covenant.owner.v1", nonce=PIN, session="1"*64,
+                         task_id="2"*64, task_sha256="3"*64, policy_sha256="4"*64,
+                         manifest_sha256="5"*64, generation=4, owner_sha256="6"*64,
+                         deadline_ms=60000)
+        self.assertTrue(pilot.is_valid(challenge))
+        for field in challenge:
+            self.assertFalse(pilot.is_valid({k:v for k,v in challenge.items() if k != field}))
+        for change in ({"domain":"homestead.covenant.media.v1"}, {"private_key":"x"},
+                       {"approved":True}, {"deadline_ms":0}, {"generation":0},
+                       {"nonce":"short"}, {"owner_sha256":None}, {"deadline_ms":2**64}):
+            self.assertFalse(pilot.is_valid(dict(challenge, **change)))
+
+    def test_resource_limits_are_owner_values_and_render_access_needs_consent(self):
+        pilot = self.validator("pilot")
+        limits = dict(cpu_percent=25, memory_mib=256, reserve_mib=384, tasks=12,
+                      runtime_seconds=60, render=dict(minor=128, fingerprint=PIN))
+        config = dict(schema=1, adapter=dict(kind="resident", model="qa", runner_sha256=PIN),
+                      permissions=dict(read="ask"), max_steps=5, ttl_seconds=180, resources=limits)
+        pilot.validate(config)
+        task = dict(schema=1,project="qa",tools=["read"],goal="work",allow_accelerator=True)
+        pilot.validate(task)
+        for k,v in (("memory_mib",1),("cpu_percent",101),("tasks",0),("runtime_seconds",3601),
+                    ("reserve_mib",0),("render",dict(minor=0,fingerprint=PIN)),("devices","/dev")):
+            self.assertFalse(pilot.is_valid(dict(config,resources=dict(limits,**{k:v}))))
+        self.assertFalse(pilot.is_valid(dict(task,resources=limits)))
+
+    def test_server_model_and_device_binding(self):
+        pilot = self.validator("pilot")
+        adapter = dict(kind="llama_cpp", model="local", runner_sha256=PIN,
+                       model_sha256="b" * 64, gpu_layers=0)
+        policy = dict(schema=1, adapter=adapter, permissions={}, max_steps=4, ttl_seconds=90)
+        pilot.validate(policy)
+        hw = dict(cpu_percent=25, memory_mib=768, reserve_mib=384, tasks=24,
+                  runtime_seconds=60, render=dict(minor=128, fingerprint=PIN))
+        offload = dict(adapter, gpu_layers=3)
+        pilot.validate(dict(policy, adapter=offload, resources=hw))
+        for bad in (dict(policy, adapter=offload), dict(policy, resources=hw),
+                    dict(policy, adapter=dict(adapter, model_sha256=PIN.upper())),
+                    dict(policy, adapter=dict(adapter, model="--host")),
+                    dict(policy, adapter=dict(adapter, endpoint="http://localhost/")),
+                    dict(policy, adapter=dict(adapter, args=["--model", "other"]))):
+            self.assertFalse(pilot.is_valid(bad))
+        self.assertFalse(self.validator("security").is_valid(adapter))
+
     def test_assessment_projects_only_counts_and_has_no_actions(self):
         validator = self.validator("security")
         signals = dict(firewall_ok=True, policy_ok=True, recent_failures=0,

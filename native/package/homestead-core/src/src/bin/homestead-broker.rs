@@ -1,9 +1,10 @@
 //! Owner-only entry point. A task is run by a dedicated broker service.
 //! The model has no control socket, grant, approval file or root process.
+use homestead_core::resources::{Plan, Render};
 use homestead_core::sandbox;
 use homestead_core::{
     audit::Journal,
-    authority::{self, Action, Adapter, Device, Invocation, Mode, Policy, Task, Tool},
+    authority::{self, media, Action, Adapter, Device, Invocation, Mode, Policy, Task, Tool},
     code, content, crypto, fail, owner, private, Result,
 };
 use sandbox::Role;
@@ -46,6 +47,10 @@ struct State {
     observation: Option<Value>,
     pending: Option<Action>,
     approval: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grant_request: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limits: Option<Plan>,
     answer: Option<String>,
     error: Option<String>,
 }
@@ -161,6 +166,8 @@ fn start(task: Task) -> Result<Value> {
         observation: None,
         pending: None,
         approval: None,
+        grant_request: None,
+        limits: None,
         answer: None,
         error: None,
     })
@@ -174,13 +181,20 @@ fn reconcile(id: &str) -> Result<Value> {
     }
     if matches!(
         s.status.as_str(),
-        "queued" | "authorizing" | "waiting" | "thinking" | "ready" | "executing"
+        "queued"
+            | "authorizing"
+            | "awaiting_grant"
+            | "waiting"
+            | "thinking"
+            | "ready"
+            | "executing"
     ) {
         let uncertain = s.status == "executing";
         // No grant or decision survives a broker restart. An in-flight
         // commit may have succeeded and must never be replayed automatically.
         s.status = if uncertain { "review" } else { "interrupted" }.into();
         s.approval = None;
+        s.grant_request = None;
         if !uncertain {
             s.pending = None;
         }
@@ -211,6 +225,8 @@ fn resume(id: &str) -> Result<Value> {
     previous.status = "queued".into();
     previous.error = None;
     previous.approval = None;
+    previous.grant_request = None;
+    previous.limits = None;
     previous.resumed_from = Some(id.to_owned());
     previous.id = private::random()?;
     create(&previous)
@@ -248,11 +264,132 @@ fn cancel(id: &str) -> Result<Value> {
     Ok(json!({"cancel_requested":true}))
 }
 
+// The socket proof is retained solely for the isolated, injected QA harness.
+// A removable-media task cannot switch transports, even on failure.
+enum Proof {
+    Active(Device, Vec<u8>),
+    Media(Box<media::Grant>),
+}
+impl Proof {
+    fn session(&self) -> &str {
+        match self {
+            Self::Active(d, _) => d.session(),
+            Self::Media(g) => g.session(),
+        }
+    }
+    fn check(&mut self) -> Result<()> {
+        match self {
+            Self::Active(d, _) => d.check(),
+            Self::Media(g) => g.check(),
+        }
+    }
+    fn prove(&mut self, operation: &str) -> Result<()> {
+        match self {
+            Self::Active(device, key) => {
+                if key_bytes().ok().as_ref() != Some(key) {
+                    return fail("trust_changed");
+                }
+                device.prove(operation)
+            }
+            Self::Media(grant) => grant.prove(),
+        }
+    }
+}
+
+fn grant_path(id: &str) -> Result<PathBuf> {
+    if !private::digest(id) {
+        return fail("invalid_task");
+    }
+    let base = Path::new("/run/homestead-covenant");
+    private::directory(base, 0, true)?;
+    Ok(base.join(format!("approval-{id}")))
+}
+
+fn authorize(id: &str) -> Result<Value> {
+    let sig = private::stdin(64)?;
+    let path = dir(id)?;
+    let _guard = private::lock(&path.join("control"))?;
+    let s = state(id)?;
+    let request = s.grant_request.as_deref().ok_or("stale_grant")?;
+    let file = grant_path(id)?;
+    if s.status != "awaiting_grant"
+        || path.join("cancel").try_exists()?
+        || !systemctl("is-active", id)?
+        || s.policy != config()?.1
+        || file.try_exists()?
+        || file.is_symlink()
+    {
+        return fail("stale_grant");
+    }
+    media::Grant::verify_owner(request, &sig)?;
+    private::atomic(&file, &sig)?;
+    Ok(json!({"submitted":true}))
+}
+
+fn establish(s: &mut State, policy: &Policy, digest: &str, journal: &mut Journal) -> Result<Proof> {
+    if let Some(binding) = &policy.covenant {
+        let mut grant = media::Grant::begin(binding, &s.id, &s.policy, digest, policy.ttl_seconds)?;
+        let path = dir(&s.id)?;
+        let file = grant_path(&s.id)?;
+        if file.try_exists()? || file.is_symlink() {
+            return fail("stale_grant");
+        }
+        s.status = "awaiting_grant".into();
+        s.grant_request = Some(grant.request().into());
+        journal.event("grant_requested", &s.id, grant.request().as_bytes())?;
+        save(s)?;
+        loop {
+            grant.check()?;
+            if path.join("cancel").try_exists()? {
+                return fail("owner_cancelled");
+            }
+            if config().map(|p| p.1).ok().as_ref() != Some(&s.policy) {
+                return fail("trust_changed");
+            }
+            if file.try_exists()? {
+                let _lock = match private::lock(&path.join("control")) {
+                    Err(e) if e.to_string() == "busy" => {
+                        thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    other => other?,
+                };
+                let sig = private::read(&file, 64)?;
+                fs::remove_file(&file)?;
+                grant.authorize(&sig)?;
+                s.grant_request = None;
+                s.status = "authorizing".into();
+                save(s)?;
+                return Ok(Proof::Media(Box::new(grant)));
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let cmdline = fs::read_to_string("/proc/cmdline")?;
+    if !["homestead.profile=offline-vm", "homestead.test=1"]
+        .into_iter()
+        .all(|arg| cmdline.split_ascii_whitespace().any(|v| v == arg))
+    {
+        return fail("media_policy_required");
+    }
+    let key = key_bytes()?;
+    Ok(Proof::Active(
+        Device::connect(
+            Path::new(PIN),
+            Path::new(SOCKET),
+            &s.policy,
+            digest,
+            policy.ttl_seconds,
+        )?,
+        key,
+    ))
+}
+
 struct Guard {
-    device: Device,
+    device: Proof,
     dir: PathBuf,
     policy: String,
-    key: Vec<u8>,
+    render: Option<Render>,
     last: Instant,
 }
 
@@ -271,8 +408,11 @@ impl Guard {
         if self.dir.join("cancel").try_exists()? {
             return fail("owner_cancelled");
         }
-        if config()?.1 != self.policy || key_bytes()? != self.key {
+        if config().map(|p| p.1).ok().as_ref() != Some(&self.policy) {
             return fail("trust_changed");
+        }
+        if let Some(render) = &self.render {
+            render.check()?;
         }
         self.device.prove(operation)?;
         self.last = Instant::now();
@@ -310,6 +450,7 @@ fn control(
     op: &str,
     guard: &mut Guard,
     journal: &mut Journal,
+    mut resident: Option<&mut sandbox::Resident>,
 ) -> Result<bool> {
     match mode {
         Mode::Blocked | Mode::Manual => {
@@ -328,7 +469,6 @@ fn control(
                 &s.id,
                 op.as_bytes(),
             )?;
-            save(s)?;
             return Ok(false);
         }
         Mode::Ask => {
@@ -339,13 +479,15 @@ fn control(
             let file = guard.dir.join(op);
             loop {
                 guard.check()?;
+                if let Some(model) = resident.as_mut() {
+                    model.check()?;
+                }
                 if file.try_exists()? {
                     let approved = private::read(&file, 3)? == b"yes";
                     s.approval = None;
                     if !approved {
                         journal.event("denied", &s.id, op.as_bytes())?;
                         s.status = "denied".into();
-                        save(s)?;
                         return Ok(false);
                     }
                     journal.event("approved", &s.id, op.as_bytes())?;
@@ -371,28 +513,24 @@ fn drive(s: &mut State, journal: &mut Journal) -> Result<()> {
         &s.evidence,
         &s.observation,
     ))?)?;
-    let key = key_bytes()?;
-    let device = Device::connect(
-        Path::new(PIN),
-        Path::new(SOCKET),
-        &hash,
-        &digest,
-        policy.ttl_seconds,
-    )?;
+    let device = establish(s, &policy, &digest, journal)?;
+    let plan = policy.resources.plan()?;
+    s.limits = Some(plan.clone());
     let mut guard = Guard {
         device,
         dir: dir(&s.id)?,
         policy: hash,
-        key,
+        render: plan.render.clone(),
         last: Instant::now(),
     };
     journal.event(
         "granted",
         &s.id,
-        &serde_json::to_vec(&(&s.policy, &digest, guard.device.session()))?,
+        &serde_json::to_vec(&(&s.policy, &digest, guard.device.session(), &plan))?,
     )?;
     let role = match &policy.adapter {
         Adapter::Local { .. } => Role::Local,
+        Adapter::Resident { .. } | Adapter::LlamaCpp { .. } => Role::Resident,
         Adapter::Api { ca_sha256, .. } => {
             private::regular(Path::new("/etc/homestead/provider.token"), 0, true)?;
             if ca_sha256.is_some() {
@@ -410,56 +548,88 @@ fn drive(s: &mut State, journal: &mut Journal) -> Result<()> {
         .copied()
         .filter(|t| matches!(policy.mode(&s.task, *t), Mode::Autonomous | Mode::Ask))
         .collect();
-    while s.evidence.len() < policy.max_steps as usize {
-        let step = s.evidence.len() as u8;
-        s.status = "thinking".into();
-        save(s)?;
-        let request = serde_json::to_vec(&json!({"adapter":policy.adapter,"context":{
-            "schema":1,"step":step,"project":s.task.project,"goal":s.task.goal,"tools":tools,
-            "previous":s.evidence,"observation":s.observation
-        }}))?;
-        guard.prove(&crypto::hash(&request)?)?;
-        let bytes = sandbox::run(Some(&s.id), role, request, || guard.check())?;
-        let action: Action = serde_json::from_slice(&bytes).map_err(|_| "invalid_action")?;
-        let mode = policy.decide(&s.task, step, &action)?;
-        let op = action.fingerprint(guard.device.session(), step)?;
-        guard.check()?;
-        if let Action::Finish { answer } = action {
-            guard.prove(&op)?;
-            s.answer = Some(answer);
-            s.status = "completed".into();
-            journal.event("completed", &s.id, op.as_bytes())?;
+    let mut worker: Option<sandbox::Resident> = None;
+    let run = (|| -> Result<Option<String>> {
+        while s.evidence.len() < policy.max_steps as usize {
+            let step = s.evidence.len() as u8;
+            s.status = "thinking".into();
             save(s)?;
-            return Ok(());
+            let context = json!({
+                "schema":1,"step":step,"project":s.task.project,"goal":s.task.goal,"tools":tools,
+                "previous":s.evidence,"observation":s.observation
+            });
+            let request = serde_json::to_vec(&match &policy.adapter {
+                Adapter::Resident { model, .. } | Adapter::LlamaCpp { model, .. } => {
+                    json!({"model":model,"instruction":authority::INSTRUCTION,"context":context})
+                }
+                _ => json!({"adapter":policy.adapter,"context":context}),
+            })?;
+            guard.prove(&crypto::hash(&request)?)?;
+            let bytes = if role == Role::Resident {
+                if worker.is_none() {
+                    worker = Some(sandbox::Resident::start(&s.id, &policy.adapter, &plan)?);
+                }
+                worker
+                    .as_mut()
+                    .ok_or("worker_start")?
+                    .turn(request, || guard.check())?
+            } else {
+                sandbox::run_with(Some(&s.id), role, request, &plan, || guard.check())?
+            };
+            let action: Action = serde_json::from_slice(&bytes).map_err(|_| "invalid_action")?;
+            let mode = policy.decide(&s.task, step, &action)?;
+            let op = action.fingerprint(guard.device.session(), step)?;
+            guard.check()?;
+            if let Action::Finish { answer } = action {
+                guard.prove(&op)?;
+                s.answer = Some(answer);
+                s.status = "completed".into();
+                return Ok(Some(op));
+            }
+            s.pending = Some(action);
+            if !control(s, mode, &op, &mut guard, journal, worker.as_mut())? {
+                return Ok(None);
+            }
+            let action = s.pending.as_ref().ok_or("no_action")?;
+            let tool = action.tool().ok_or("not_a_tool")?;
+            s.status = "executing".into();
+            save(s)?;
+            journal.event("intent", &s.id, op.as_bytes())?;
+            guard.prove(&op)?;
+            let result = run_tool(&s.task.project, action, Some(&s.id), || {
+                guard.check()?;
+                if let Some(model) = worker.as_mut() {
+                    model.check()?;
+                }
+                Ok(())
+            })?;
+            let evidence = Evidence {
+                operation: op,
+                tool,
+                result: crypto::hash(&serde_json::to_vec(&result)?)?,
+            };
+            journal.event(
+                outcome(&result, "result"),
+                &s.id,
+                &serde_json::to_vec(&evidence)?,
+            )?;
+            s.evidence.push(evidence);
+            s.observation = Some(result);
+            s.pending = None;
+            s.status = "ready".into();
+            save(s)?;
         }
-        s.pending = Some(action);
-        if !control(s, mode, &op, &mut guard, journal)? {
-            return Ok(());
-        }
-        let action = s.pending.as_ref().ok_or("no_action")?;
-        let tool = action.tool().ok_or("not_a_tool")?;
-        s.status = "executing".into();
-        save(s)?;
-        journal.event("intent", &s.id, op.as_bytes())?;
-        guard.prove(&op)?;
-        let result = run_tool(&s.task.project, action, Some(&s.id), || guard.check())?;
-        let evidence = Evidence {
-            operation: op,
-            tool,
-            result: crypto::hash(&serde_json::to_vec(&result)?)?,
-        };
-        journal.event(
-            outcome(&result, "result"),
-            &s.id,
-            &serde_json::to_vec(&evidence)?,
-        )?;
-        s.evidence.push(evidence);
-        s.observation = Some(result);
-        s.pending = None;
-        s.status = "ready".into();
-        save(s)?;
+        fail("step_limit")
+    })();
+    // Never expose a terminal state until its entire worker tree is gone.
+    if let Some(model) = worker.as_mut() {
+        model.stop()?;
     }
-    fail("step_limit")
+    if let Some(op) = run? {
+        guard.check()?;
+        journal.event("completed", &s.id, op.as_bytes())?;
+    }
+    save(s)
 }
 
 fn outcome(data: &Value, ordinary: &'static str) -> &'static str {
@@ -493,17 +663,27 @@ fn execute(id: &str) -> Result<Value> {
     };
     if let Err(e) = drive(&mut s, &mut journal) {
         let reason = code(e.as_ref());
+        s.answer = None;
         if s.status == "waiting" {
             s.pending = None;
         }
         s.status = match reason.as_str() {
             "owner_cancelled" => "cancelled",
-            "device_removed" | "proof_timeout" | "grant_expired" | "trust_changed"
-            | "invalid_signature" => "revoked",
+            "device_removed"
+            | "proof_timeout"
+            | "grant_expired"
+            | "trust_changed"
+            | "invalid_signature"
+            | "accelerator_changed" => "revoked",
             _ => "failed",
         }
         .into();
         s.approval = None;
+        if s.grant_request.take().is_some() {
+            if let Ok(path) = grant_path(id) {
+                let _ = fs::remove_file(path);
+            }
+        }
         s.error = Some(reason.clone());
         save(&s)?;
         journal.event(
@@ -540,7 +720,10 @@ fn run() -> Result<Value> {
         ["resume", id] => resume(id),
         ["reconcile", id] => reconcile(id),
         ["status", id] => Ok(serde_json::to_value(state(id)?)?),
+        ["devices"] => Ok(json!({"render":Render::available()})),
+        ["limits"] => Ok(serde_json::to_value(config()?.0.resources.plan()?)?),
         ["cancel", id] => cancel(id),
+        ["grant", id] => authorize(id),
         [cmd @ ("approve" | "deny"), id, digest] => decision(id, digest, *cmd == "approve"),
         ["audit"] => Ok(serde_json::to_value(
             &Journal::open(&root()?.join("audit"))?.head,

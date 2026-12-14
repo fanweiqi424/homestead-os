@@ -2,6 +2,291 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Phase 3–4 integration, 2026-12-14 NZDT
+
+Start at [the development checklist](../DEVELOPMENT_STATUS.md). This
+matrix uses the same pristine Core pair for every row. Earlier results
+below are diagnostic history.
+
+- Input `7130d3a85a4f3ef2f111aafeb5044d22fbc251f29bc7af37a5d67ac19913415b`
+- Kernel `77666a2fd9e421e81026f303e36cfff9a1e62dadadbaf7397e86e92f75a37ef8`
+- Root `a35918650422305aa2c4e56697b8d67e773e1e823b9b470340c32fd71b6e895c`
+- Verified boot generation and local minimum **5**. Independent public
+  key SHA-256 from the signed boot run before export
+  `348f00c05e37f7245b0b67aa886008ba46b76ae3886e5cf47b1bd1f07ac18498`.
+  This ephemeral VM signing identity is separate from the builder's
+  established component release trust. Previous QA used generation 4.
+
+Run `python3 scripts/homestead.py ACTION --docker-context desktop-linux`.
+Add `--revision` with the full input above for guest actions, SDK packaging
+and export. Guests use HVF, four vCPUs, 4096 MiB and no external NIC. The
+runner checks for poweroff and retains private reports under `.artifacts`.
+
+| Action | Observations | Local report |
+| --- | --- | --- |
+| `native-test` | 34 Core Rust tests, hardware diagnostic, C++ ASan and UBSan, 109 Python cases including 10 skips, 15 reference cases and host inventory schema passed. | Non-root builder |
+| `build` | Eight jobs, preserved authentication and release pins, 382 ELF checks, 100,548,608 installed bytes. | Core |
+| `pilot --timeout 420` | 38 checks passed in 56.58 s. Includes actual server exit after virtual USB disconnect and refusal of unsupported offload. | `vm-1797183225076439000` |
+| `cycle --timeout 480` | Three boots passed in 42.39, 25.58 and 55.23 s. The same writable overlay preserved the encrypted workspace, task evidence, audit and quotas. | `vm-1797183336283789000` |
+| `security --timeout 600` | 43 checks passed in 137.83 s. Includes enforced firewall, quota and owner boundaries, restricted advisor, rotated journal tampering, encrypted block repair, committed restore recovery, retention and clean refusal to collect damaged data. | `vm-1797183513579775000` |
+| `smoke --timeout 420` | 40 checks and three host-validated inventories passed in 40.77 s. No Python, optional engineering stack or failed services. | `vm-1797183706790318000` |
+| `sdk`, then `smoke --sdk --timeout 1200` | 46 checks and three inventories passed in 147.32 s. Read-only SDK, signed import, isolated guest compilation, detached tools, shared payload and rollback. | `vm-1797183881923760000` |
+| `verified-boot --generation 5 --timeout 360` | Ten checks passed in 86.24 s. Wrong key, stale generation, forged entry and changed kernel or initramfs rejected. Four boots covered normal, corrupt root, corrupt verity tree and safe recovery. | `vm-1797184142046598000` |
+| `benchmark --runs 3 --timeout 420` | Three clean boots. Median multi-user entry 2.235 s and idle memory 191.39 MiB. One busy tick in 6,005. | `vm-1797184292797906000` |
+
+The host recomputed the staged input digest and revalidated all seven
+suite records with `scripts/homestead.py`'s `evidence` function before
+export. The 14 boots all powered off. The two deliberate verity faults
+were required to refuse startup. The [benchmark table](knowledge/benchmarks.md)
+records work counts and ranges.
+
+The separate [SDK](DEVELOPMENT-TOOLS.md) reused the approved builder
+trust and the prepared engineering tools. Generator revision
+`784e9860d499e9178344bf599062295604965abd84f6d9a8e5d2cfafee638c58`,
+media SHA-256
+`59a6b195b5781e818ea0bd57c6a47a1876e22942b4535f0083bcad142a2c4e9b`.
+No release key changes or SDK content in the Core export.
+
+Boot two damaged a newer manifest and killed the actual restore process
+after the intent was durable. Boot three blocked unlock and repair while
+pending, cancelled the incomplete trial, returned idle on retry, rejected
+the damaged backup and refused collection. It repaired the exact generation
+from the unchanged encrypted active copy, verified the newer text, then
+restored the older checkpoint and denied Pilot in safe recovery. Shutdown
+was clean on each boot. This tests process failure across restarts.
+
+Host checks passed `python3 tools/dev/check.py` (28 workflow, five boot,
+15 reference), `python3 -m unittest discover -s tests -p test_security_contracts.py`
+(eight contracts), `python3 -m unittest discover -s tools/dev` (ten)
+and `python3 tools/dev/knowledge.py`. They include the host-only schema and
+signature cases skipped by the builder. After the native run, extra
+host-only regressions covered unreviewed inference source edits and
+rejection of altered suite evidence before media transfer. A matching
+image marker cannot substitute for a missing check or wrong engine pin.
+The shared owner challenge schema initially rejected the broker's valid
+object. The added contract now requires its exact domain and ten fields.
+These host tests and schemas are outside the Core build input.
+
+The final Core kernel configuration confirmed built-in USB storage, UAS,
+VFAT, exFAT, virtio DRM, virtio input and evdev. The Buildroot configuration
+selects systemd as the udev provider and the target contains systemd-udevd.
+Both recipe inventories matched the recorded Human plan fingerprint.
+
+The [source review](knowledge/phase4-sources.md), [measurements](knowledge/benchmarks.md),
+[Pilot contract](PILOT.md), [recovery boundaries](SECURITY.md) and
+[Human plan](knowledge/human.md) describe what these checks cover.
+
+### Media and recovery
+
+The following commands succeeded using the independent public pin above.
+The export creates a new directory exclusively. Do not repeat it into
+the existing destination.
+
+```sh
+python3 scripts/homestead.py export --docker-context desktop-linux --revision 7130d3a85a4f3ef2f111aafeb5044d22fbc251f29bc7af37a5d67ac19913415b --boot-id 004 --generation 5 --anchor 348f00c05e37f7245b0b67aa886008ba46b76ae3886e5cf47b1bd1f07ac18498
+python3 scripts/homestead.py verify-media --boot-id 004 --generation 5 --anchor 348f00c05e37f7245b0b67aa886008ba46b76ae3886e5cf47b1bd1f07ac18498
+```
+
+The private sibling `boot-004` passed sparse transfer and read-back.
+An independent Python hashlib pass checked all seven SHA-256 entries,
+the original kernel and root digests, signed data, generation and all
+seven local report references in `installation.json`. The directory
+and regular files deny group and other access. Allocated size at export
+was 149.85 MiB, including the sparse 4 GiB root. The SHA-256 of
+`SHA256SUMS` is
+`8ce7080ec5834cd4861d37fe228e539ee07c4fa31ded39bda2ea1c2d9d6c93b0`.
+The pristine root excludes injected test workloads. The signed initramfs
+retains explicit verification entries. Keep this bundle private.
+
+Keep the independently rechecked `boot-003` pair and all earlier boot
+and checkpoint directories. The [consolidation plan](knowledge/human.md#conservative-storage-consolidation)
+records measured builder usage and what needs to survive. No build
+environment, recovery image or owner key was retired.
+
+### Physical deployment remains unverified
+
+The removable-device test used QEMU USB storage, VFAT and ephemeral
+independent signers. No real Covenant was provisioned. Test hardware
+transport, disk changes, signer custody, real UAS and exFAT separately.
+The two virtual DRM nodes tested isolation and a real kernel ioctl.
+CPU inference used a generated test model. Driver compatibility, GPU
+offload, model quality, NUMA and ECC remain unmeasured on target machines.
+The offline nftables results cover the VM. Networked deployment, firmware
+Secure Boot, TPM-backed rollback, physical power loss and independent
+external backup recovery require separate validation.
+
+### Integration history
+
+### Resume at 06:10 NZDT
+
+Retained the entire working tree on `dev/native-rewrite` at `136fcf8`.
+No active Homestead jobs. An unrelated QEMU managed by Lima was left
+untouched. `doctor --docker-context desktop-linux` confirmed builder UID
+1001, 12 CPUs and 663.6 GiB free. The incoming input was
+`22d36bf3c8614c7b95b04f0e5c8448192443aa841a14f4f810cfd6ede95850a6`.
+It differed from the builder's most recent input only in four encrypted
+recovery files. Host checks passed 26 workflow, five verified boot, 15
+reference and seven security contract cases.
+
+`python3 scripts/homestead.py pilot --docker-context desktop-linux --timeout 420 --revision ae9779a9f7fccd7ca91868cc052ce5c30b3d648dd8e5bef939c11b79911c2f1f`
+stopped at `llama_model_pin` after 21 completed checks. This run used
+the protocol fixture. A new host assertion requiring real inference,
+isolation and cleanup failed against the old parser. The builder had no
+llama.cpp cache or package. See [the reviewed source](knowledge/phase4-sources.md).
+
+The snapshot-only diagnostic observed exit 74 before model verification
+and clean shutdown. The worker now checks interface flags in its own
+namespace. `inference` completed the 326-step CPU server cross-build with
+eight jobs, an isolated cache (291 MiB including source and output) and
+no target installation. The stripped binary is 10,334,576 bytes. Its
+ELF dependencies are libatomic, libstdc++, libm, libgcc_s, libc and the
+loader. The [QA pins](../build/recipe.json) bind that binary and a
+104,032-byte generated one-layer test vector. A separate regression test
+showed that the original host accepted missing inference metrics.
+
+Read-only Python hashlib verification of `boot-003` compared both files
+with SHA256SUMS and all four original independent VM report markers
+for `101b751e`. Kernel `6df0390e20f0c60932a96a5198a78a65b1fde1113b815ea755bb46511cd3f6c4`
+and root `f89e37a5e4c290d6948a8adc5cf1532b2eaa01d7fc7d03165934a7909f9df79e`
+matched. No recovery or earlier failed test image was altered.
+
+### Optional engine qualification
+
+Input `0359a3f28a88b028d1fc5be3aaa0a307b0258437515daa00a6cc6dd822fb3096`
+passed the incremental eight-job Core build. The scan covered 382 ELFs
+and the installed footprint was 100,544,512 bytes. All actions use
+`python3 scripts/homestead.py ACTION --docker-context desktop-linux`
+with the complete `--revision` for each guest. Both guests ran offline
+on four HVF vCPUs with 4 GiB RAM and powered down cleanly.
+
+- `pilot --timeout 420` passed 36 cases in 46.23 s, report
+  `vm-1797182651482507000`. The isolated worker saw the disabled sit0
+  fallback and loopback. Both invalid pins produced the expected refusal.
+  The real pinned engine evaluated the generated GGUF in two tasks. The
+  first completed directly. The second requested inventory, awaited approval,
+  used its observation and completed. The guest checked the live server
+  process and both processes had exited before completion.
+- `security --timeout 600` passed 42 cases in 130.16 s, report
+  `vm-1797182754014468000`. This covered detection and repair of an actual
+  damaged ciphertext object with an exact source digest and rejection of
+  two mismatched sources. [Measurements](knowledge/benchmarks.md) record
+  the work counts and limits.
+- Review found that b10702 treats layer count alone as advisory and
+  collection skipped rechecking live blocks with zero garbage. Adding
+  host assertions for missing checks produced two failures. Added checks
+  for CPU fallback on a scoped virtual device, USB disconnect while the
+  real engine awaits approval and a damaged block during collection with
+  nothing to prune.
+
+### Persistent process and scoped acceleration
+
+Input `a3967b0d454cb02182ba5c8568ef3d15ac11aceb8b7318d4f273c33c38d51bbb`
+passed `build` with 382 ELF checks and 100,483,072 installed bytes.
+`python3 scripts/homestead.py pilot --revision <input> --timeout 420 --docker-context desktop-linux`
+passed all 29 cases in 53.54 s, `vm-1797165459358466000`.
+One deterministic process handled three turns, with a second invocation
+repeating the work on one of two virtio DRM render nodes. The real driver
+answered a capability ioctl. No GPU inference, accelerator performance or
+physical device behavior was measured. The suite also rejected a stale
+pin, missing accelerator consent and an extra frame, and checked process
+exit after cancellation and removable disk disconnect.
+
+The pre-integration `native-test` ran 32 Rust tests, 107 Python cases
+(nine skips), 15 reference cases and sanitizers. Mac checks passed
+26+5+15 and six security contract cases. No engine was in the pinned
+source cache. The adapter and engine must be qualified separately.
+
+### Signed USB transport and independently authenticated grant
+
+Input `caf8f4be195f8ffcb61c83a1e73ca25108aaf25a9122ce6e95ccde0bc6711ef7`
+passed the incremental build, kernel capability gate and Python-free
+scan of 382 ELFs. Installed size was 100,315,136 bytes. The cached Linux
+archive matched the reviewed local Buildroot recipe. See the
+[source record](knowledge/phase4-sources.md).
+
+`python3 scripts/homestead.py pilot --docker-context desktop-linux --revision <input> --timeout 420`
+passed 23 checks in 50.36 s on four HVF vCPUs with 4 GiB RAM.
+See `vm-1797164894002533000`. A read-only QEMU FAT disk carried only
+the public manifest and detached signature. An independent pin arrived
+through the injected QA boot arguments. A different ephemeral owner key
+signed the task challenge in guest memory. Generation rollback, wrong
+signer, identical issuer and owner, truncated grant, replay, policy
+separation and live owner key replacement were exercised. The real guest
+USB driver observed QMP removal, and the broker revoked the task with
+neither the runner nor its child left running. See the
+[measurements](knowledge/benchmarks.md). No real USB operation occurred.
+
+Before implementation the new manifest and binding examples failed the
+Pilot schema and the five required USB checks were absent. Host
+`python3 tools/dev/check.py` passed 26+5+15 and five security contract
+tests passed after correction. `native-test` ran 31 Rust tests and 106
+Python cases (eight skips), plus sanitizers and the archived suite. A
+QEMU 11.1.1 control-only check with CPUs stopped passed. Replacing its
+deprecated monitor flag with the supported monitor object removed the
+warning. The guest test used the latter. A resident-worker policy was
+still rejected by the schema before the next increment.
+
+### Storage and recovery
+
+Input `863a4a4294f2c41c24eb5093906781fc47b63555d018d6ccf87f8139d86610bc`
+passed `build` with eight jobs, 384 ELF checks and 100,388,864 installed bytes.
+Use `python3 scripts/homestead.py ACTION --docker-context desktop-linux`
+and add `--revision <input>` for guest checks. Both runs used HVF, four
+vCPUs and 4 GiB RAM. The workflow released both disposable copies.
+
+- `security --timeout 600` passed 40 checks in 127.42 seconds,
+  `vm-1797164225756311000`. Configurable capacity, hard limits, explicit
+  retirement with a verified fallback, ciphertext reuse, undo, failed
+  preflight, committed-intent replay, verified rotation, assessment
+  continuity, archive damage and emergency lock all passed.
+- `cycle --timeout 420` passed in 45.21, 39.50 and 31.62 seconds,
+  `vm-1797164407607334000`. The second boot deliberately stopped the
+  restore process during materialization. The third boot blocked unlock,
+  reconciled the intent twice, rejected a truncated manifest, verified the
+  unmodified newer data, restored the older good backup and denied Pilot
+  in recovery. These are process interruption and reboot tests. No
+  simulated power-loss guarantee or physical validation follows.
+- During development `native-test` passed 29 Rust tests, the sanitizer
+  checks, 104 builder Python cases (six skips), 15 reference cases and
+  the schema sample. Host `python3 tools/dev/check.py` passed 25+5+15,
+  and `python3 -m unittest discover -s tests -p test_security_contracts.py`
+  passed four. Final integration still requires all suites on one pair.
+
+### Starting tree
+
+Resumed `dev/native-rewrite` at `136fcf8` with eight edited files, the
+owner instructions and two untracked catalogue files. No branch change.
+Automatic review declined a host-wide process listing. No busy builder
+processes appeared in the authorized container, and none of nine existing
+repository VM disks had an active file lock. This is a check of project
+media only. The builder had 12 CPUs, 19,998 MiB RAM and 663.7 GiB free.
+The [Human plan](knowledge/human.md) records the two matching recipe
+inventories and a preservation-first storage plan.
+
+The uncommitted input was
+`e46cc6bd1e0f4625c98fbfe3befd8f5cc07630b8c91fa2b43f0e7540f8f5a052`.
+Run the following through `python3 scripts/homestead.py` with
+`--docker-context desktop-linux`. For VM suites add `--revision <input>`.
+
+- `python3 tools/dev/check.py` passed 25 workflow, five boot and 15
+  reference checks on the Mac. `doctor` and `native-test` passed. The
+  builder ran 103 Python cases with five skips, 15 archived cases,
+  the Rust unit tests, C++ sanitizers and inventory schema validation.
+- `build` used eight jobs, preserved local authentication and passed
+  the 384-ELF Python-free scan. The installed size was 100,290,560 bytes.
+- `cycle --timeout 420` passed three HVF boots on the same disposable
+  disk. Sealing, reopening after restart and safe restoration took
+  50.62, 36.75 and 46.04 seconds including shutdown. Task evidence,
+  Pilot audit head, a project file and quotas survived. The workflow
+  released the test copies. See `vm-1797163464412903000` locally.
+- `security --timeout 600` passed all 34 inherited cases in 129.75 s
+  under HVF on that input. The deliberately unusable allocation failed
+  preflight without changing the active image. Restoring the retained
+  image succeeded. See `vm-1797163661472002000` locally.
+- Before extending the gates, all six new security omission probes
+  incorrectly passed the host parser. A storage settings example also
+  failed schema validation. These are tests for the next change.
+
 ## Independent boot trust at export, 2026-12-13
 
 Review found that rechecking the report's own public fingerprint at export

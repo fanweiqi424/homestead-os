@@ -192,6 +192,18 @@ fn integration(checks: &mut Checks) -> Result<()> {
 }
 
 fn main() {
+    if env::args().next().as_deref() == Some(homestead_core::authority::LLAMA_SERVER) {
+        if pilot::llama::server().is_err() {
+            process::exit(1);
+        }
+        return;
+    }
+    if env::args().next().as_deref() == Some(homestead_core::authority::RESIDENT_RUNNER) {
+        if pilot::resident::runner().is_err() {
+            process::exit(1);
+        }
+        return;
+    }
     if env::args().next().as_deref() == Some(homestead_core::authority::ADVISOR_RUNNER) {
         if security::advisor_model().is_err() {
             process::exit(1);
@@ -258,10 +270,21 @@ fn main() {
         } else {
             Err("offline_required")
         };
-        println!(
-            "HOMESTEAD_CYCLE {}",
-            json!({"phase":phase,"passed":result.is_ok(),"error":result.err()})
-        );
+        let encrypted = cmdline
+            .split_whitespace()
+            .any(|s| s == "homestead.encrypted-cycle=1");
+        let result = result.and_then(|_| {
+            if encrypted {
+                security::cycle(phase).map(Some)
+            } else {
+                Ok(None)
+            }
+        });
+        let mut report = json!({"phase":phase,"passed":result.is_ok(),"error":result.err()});
+        if let Ok(Some(state)) = result {
+            report["workspace"] = json!(state);
+        }
+        println!("HOMESTEAD_CYCLE {report}");
         let _ = Command::new("systemctl").arg("poweroff").status();
         return;
     }

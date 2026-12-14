@@ -5,6 +5,11 @@
   "archive_url": "https://buildroot.org/downloads/buildroot-2025.02.20.tar.xz",
   "release_key_fingerprint": "18C7DF2819C1733D822D599EA500D6EE9CB0E540",
   "source_date_epoch": 1794939800,
+  "pilot_qa": {
+    "engine": "b10702",
+    "server_sha256": "51a9ef4de7710cb3a5b7d9e14e54fdc7687cb6a6bc73489b0c502a5924c791a8",
+    "fixture_sha256": "67c1da25851594ba8cf0d4bd0bf24ea48d8a07729231d143743849a94696e433"
+  },
   "jobs": 8,
   "minimum_free_gib": 16
 }

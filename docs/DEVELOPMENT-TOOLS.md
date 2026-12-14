@@ -73,3 +73,8 @@ update. The second verifies automatic recovery, configuration and service
 persistence. The third requests an empty safe selection with
 `homestead.recovery=safe`, then verifies explicit restoration. The recovery
 parameter grants no authentication and starts no rescue shell.
+
+For Core, this cycle also persists the encrypted workspace, interrupts
+a restore and recovers a damaged checkpoint. See the [owner controls](SECURITY.md)
+and [integrated results](STATUS.md). The separate verified boot suite
+uses a volatile filesystem layer.

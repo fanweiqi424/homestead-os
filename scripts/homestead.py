@@ -18,6 +18,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
+PILOT_QA = json.loads((ROOT / "build/recipe.json").read_bytes())["pilot_qa"]
 
 
 def inputs(root=ROOT, tests=False, profile="core"):
@@ -136,7 +137,9 @@ def native_test(args):
     print("Native tests, C++ ASan/UBSan and fixture schema validation passed")
 
 
-def qemu_command(directory, accel, sdk=False, cycle=0, suite=None):
+def qemu_command(directory, accel, sdk=False, cycle=0, suite=None, encrypted=False):
+    if encrypted and not cycle:
+        raise ValueError("Workspace recovery requires the disposable boot cycle")
     cmd = ["qemu-system-x86_64", "-M", "pc", "-accel", accel,
             "-cpu", "host" if accel in {"hvf", "kvm"} else "max", "-smp", "4", "-m", "4096",
             "-kernel", str(directory / "bzImage"),
@@ -152,6 +155,8 @@ def qemu_command(directory, accel, sdk=False, cycle=0, suite=None):
             raise ValueError("Invalid recovery cycle")
         cmd[cmd.index("-drive") + 1] = f"file={directory / 'cycle.qcow2'},if=virtio,format=qcow2"
         cmd[cmd.index("-append") + 1] += f" homestead.cycle={cycle}"
+        if encrypted:
+            cmd[cmd.index("-append") + 1] += " homestead.encrypted-cycle=1"
         if cycle == 3:
             cmd[cmd.index("-append") + 1] += " homestead.recovery=safe"
     if sdk:
@@ -195,11 +200,20 @@ QA_CHECKS = {
                  "reopened", "checkpoint", "restore_auth", "rollback", "tamper_rejected",
                  "security_audit", "security_healthy", "content_enforcement",
                  "advisor_disabled", "advisor_isolation", "advisor_floor", "advisor_untrusted",
-                 "audit_lock", "policy_rollback"},
+                 "audit_lock", "policy_rollback", "undo_restore", "restore_preflight",
+                 "audit_rotation", "archive_integrity", "checkpoint_reuse", "retention",
+                 "quota_policy", "restore_interruption", "checkpoint_repair", "repair_source_pin",
+                 "checkpoint_gc_integrity"},
     "pilot": {"pilot_inert", "pilot_owner", "pilot_ask", "pilot_autonomous", "pilot_shared_tools",
               "pilot_deny", "pilot_forgery", "pilot_manual", "pilot_blocked", "pilot_cancel",
               "pilot_removal", "pilot_interruption", "pilot_resume", "pilot_api_consent",
-              "pilot_api", "pilot_unplug", "pilot_audit", "pilot_healthy"},
+              "pilot_api", "pilot_unplug", "pilot_audit", "pilot_healthy",
+              "usb_signed_media", "usb_owner_grant", "usb_replay", "usb_removal", "usb_trust_change",
+              "resident_limits","resident_reuse","resident_framing","resident_cancel",
+              "llama_protocol","llama_model_pin","llama_server_pin","llama_cancel",
+              "llama_inference","llama_isolation","llama_cleanup",
+              "llama_no_fallback","usb_engine_revoked",
+              "accelerator_denial","virtual_drm_scope"},
 }
 
 
@@ -223,6 +237,27 @@ def parse_qa(output, returncode, suite):
         if len(ms) != 1 or int(ms[0]) >= 3000:
             raise RuntimeError("Missing or excessive removal latency")
         report["removal_ms"] = int(ms[0])
+        usb = re.findall(r"HOMESTEAD_USB_REVOKE_MS ([0-9]{1,5})\b", output)
+        if len(usb) != 1 or int(usb[0]) >= 3000:
+            raise RuntimeError("Missing or excessive virtual USB removal latency")
+        report["virtual_usb_ms"] = int(usb[0])
+        inference = re.findall(r"HOMESTEAD_INFERENCE ([a-f0-9]{64}) ([a-f0-9]{64}) ([0-9]{1,5}) ([0-9]{1,5})\r?\n", output)
+        if len(inference) != 1 or output.count("HOMESTEAD_INFERENCE ") != 1:
+            raise RuntimeError("Missing or duplicate engine measurement")
+        server, vector, first, resume = inference[0]
+        if (server != PILOT_QA["server_sha256"] or vector != PILOT_QA["fixture_sha256"]
+                or not 0 < int(first) < 90000 or not 0 < int(resume) < 90000):
+            raise RuntimeError("Unexpected engine, model or timing")
+        report["inference"] = dict(PILOT_QA, first_ms=int(first), resume_ms=int(resume))
+        report["disabled_tunnel"] = "HOMESTEAD_QA_TUNNEL 1" in output
+    elif suite == "security":
+        sizes = re.findall(r"HOMESTEAD_CIPHERTEXT ([0-9]{1,10}) ([0-9]{1,10})\b", output)
+        if len(sizes) != 1:
+            raise RuntimeError("Missing checkpoint measurements")
+        first, total = map(int, sizes[0])
+        if not 0 < first <= 256 * 2**20 or not first < total < 2 * first or (first | total) % (2**20):
+            raise RuntimeError("Invalid ciphertext block counts")
+        report.update(first_bytes=first, two_bytes=total)
     return report
 
 
@@ -285,13 +320,22 @@ def parse_benchmark(output, returncode):
     return report
 
 
-def parse_cycle(output, code, phase):
+WORKSPACE_PHASES = {1:"sealed", 2:"reopened_interrupted", 3:"repaired_damaged_restored"}
+
+
+def parse_cycle(output, code, phase, encrypted=False):
     parts = output.split("HOMESTEAD_CYCLE ")
+    codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)
     if code or len(parts) != 2 or "Power down" not in parts[1]:
-        raise RuntimeError(f"Recovery boot {phase} failed or did not power down")
+        raise RuntimeError(f"Recovery boot {phase} failed or did not power down, codes={codes}")
     value, _ = json.JSONDecoder().raw_decode(parts[1])
-    if value != {"phase": str(phase), "passed": True, "error": None} or value["passed"] is not True:
-        raise RuntimeError(f"Recovery boot {phase} did not pass")
+    expected = {"phase":str(phase), "passed":True, "error":None}
+    if encrypted:
+        expected["workspace"] = WORKSPACE_PHASES[phase]
+    if value != expected or value["passed"] is not True:
+        if isinstance(value,dict) and re.fullmatch(r"[a-z_]{1,64}", str(value.get("error"))):
+            codes.append(value["error"])
+        raise RuntimeError(f"Recovery boot {phase} did not pass, codes={codes}")
     return value
 
 
@@ -342,15 +386,28 @@ def evidence(artifacts, prepared, anchor=None, minimum=None):
                 if suite in QA_CHECKS:
                     serial = "HOMESTEAD_QA " + json.dumps(report) + "\n"
                     if suite == "pilot":
-                        if type(report.get("removal_ms")) is not int:
+                        if any(type(report.get(k)) is not int for k in ("removal_ms","virtual_usb_ms")):
                             raise ValueError("Missing removal result")
                         serial += f"HOMESTEAD_REVOKE_MS {report['removal_ms']}\n"
+                        serial += f"HOMESTEAD_USB_REVOKE_MS {report['virtual_usb_ms']}\n"
+                        info = report["inference"]
+                        if (not isinstance(info, dict) or info.get("engine") != PILOT_QA["engine"]
+                                or any(type(info.get(k)) is not int for k in ("first_ms", "resume_ms"))):
+                            raise ValueError("Missing engine result")
+                        serial += (f"HOMESTEAD_INFERENCE {info['server_sha256']} {info['fixture_sha256']} "
+                                   f"{info['first_ms']} {info['resume_ms']}\n")
+                    elif suite == "security":
+                        if any(type(report.get(k)) is not int for k in ("first_bytes", "two_bytes")):
+                            raise ValueError("Missing checkpoint sizes")
+                        serial += f"HOMESTEAD_CIPHERTEXT {report['first_bytes']} {report['two_bytes']}\n"
                     parse_qa(serial + "Power down", 0, suite)
                 elif suite == "verified-boot":
                     import verified_boot
                     verified_boot.validated_report(marker.parent, prepared, report, anchor, minimum)
                 elif suite == "cycle":
-                    if report.get("phase") != str(index) or report.get("passed") is not True or report["error"] is not None:
+                    if (report.get("phase") != str(index) or report.get("passed") is not True
+                            or report["error"] is not None or (prepared["profile"] == "core"
+                            and report.get("workspace") != WORKSPACE_PHASES[index])):
                         raise ValueError("Invalid recovery report")
                 elif suite == "benchmark":
                     parse_benchmark("HOMESTEAD_BENCH " + json.dumps(report) + "\nPower down", 0)
@@ -447,7 +504,7 @@ def verified_test(args, revision):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "verified-boot", "verify-media", *QA_CHECKS])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "verified-boot", "verify-media", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -462,7 +519,7 @@ def main():
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
-    if args.action in {*QA_CHECKS, "verified-boot", "verify-media"} and args.profile != "core":
+    if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference"} and args.profile != "core":
         p.error("Isolated QA requires Core")
     if ((args.action in {"export", "verify-media"} and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
             (args.action not in {"export", "verify-media"} and args.boot_id is not None)):
@@ -513,7 +570,7 @@ def main():
         payload = json.dumps(data, sort_keys=True).encode()
         print(json.dumps(remote(args, "sdk", revision, payload), indent=2))
         return
-    if args.action == "build" or args.action.startswith("trust"):
+    if args.action in {"build", "inference"} or args.action.startswith("trust"):
         print(json.dumps(remote(args, args.action, revision), indent=2))
         return
     if shutil.disk_usage(ROOT).free < 12 * 2**30:
@@ -526,7 +583,8 @@ def main():
     bench = args.action == "benchmark"
     cycle = args.action == "cycle"
     prepared = (remote(args, "bench-image", revision, (ROOT / "scripts/guest_benchmark.rs").read_bytes())
-                if bench else remote(args, "cycle-image" if cycle else "sdk-image" if args.sdk else "test-image", revision))
+                if bench else remote(args, "cycle-image" if cycle else "sdk-image" if args.sdk else
+                                     "pilot-image" if args.action == "pilot" else "test-image", revision))
     print("Disposable test image prepared; exporting compressed images", flush=True)
     directory = ROOT / ".artifacts" / ("vm-" + str(time.time_ns()))
     directory.mkdir(parents=True)
@@ -562,12 +620,18 @@ def boot(args, directory, revision, parse, phase=0):
     started = time.monotonic()
     try:
         suite = args.action if args.action in QA_CHECKS else None
-        result = subprocess.run(qemu_command(directory, args.accel, args.sdk, phase, suite), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=args.timeout)
+        encrypted = bool(phase) and args.profile == "core"
+        command = qemu_command(directory, args.accel, args.sdk, phase, suite, encrypted)
+        if suite == "pilot":
+            import virtual_usb
+            result = virtual_usb.run(command, directory, args.timeout)
+        else:
+            result = subprocess.run(command, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=args.timeout)
     except subprocess.TimeoutExpired:
         raise RuntimeError("VM timeout; disposable QEMU process stopped, test failed") from None
     output = result.stdout.decode(errors="replace")
-    report = (parse_qa(output, result.returncode, suite) if suite else parse_cycle(output, result.returncode, phase) if phase else parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
+    report = (parse_qa(output, result.returncode, suite) if suite else parse_cycle(output, result.returncode, phase, encrypted) if phase else parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
               if parse is parse_smoke else parse(output, result.returncode))
     if not phase and not suite and parse is parse_smoke:
         inventories = output.split("HOMESTEAD_INVENTORY ")[1:]

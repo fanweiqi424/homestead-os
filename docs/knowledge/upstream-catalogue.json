@@ -1,0 +1,2037 @@
+{
+  "schema_version": 1,
+  "purpose": "Candidate inventory only; see Markdown integration rules. Not an install manifest.",
+  "priority": {
+    "A": "Human foundation",
+    "B": "Phase 3\u20134 gap",
+    "C": "Later optional",
+    "R": "Reference / alternative",
+    "K": "Keep / existing"
+  },
+  "entries": [
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "K",
+      "name": "Buildroot",
+      "url": "https://github.com/buildroot/buildroot",
+      "purpose": "Existing pinned build system; reuse recipes before adding external packages.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "K",
+      "name": "Buildroot manual",
+      "url": "https://buildroot.org/downloads/manual/manual.html",
+      "purpose": "External trees, package hashes, licensing and dependency graphs.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "Buildroot package inventory",
+      "url": "https://github.com/buildroot/buildroot/tree/master/package",
+      "purpose": "Reference only; inspect local pinned 2025.02.20 tree first.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "Alpine aports",
+      "url": "https://gitlab.alpinelinux.org/alpine/aports",
+      "purpose": "Packaging reference; do not mix musl binaries into glibc Core.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "Arch packaging",
+      "url": "https://gitlab.archlinux.org/archlinux/packaging/packages",
+      "purpose": "Desktop recipe and dependency reference, not a binary repository for Homestead.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "Debian source packages",
+      "url": "https://sources.debian.org/",
+      "purpose": "Downstream patches and package metadata.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "OpenEmbedded recipes",
+      "url": "https://layers.openembedded.org/",
+      "purpose": "Cross-compilation recipe reference; no build-system migration.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "K",
+      "name": "Linux kernel",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/",
+      "purpose": "Existing kernel and device drivers; retain pinned baseline until qualified upgrade.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "K",
+      "name": "systemd",
+      "url": "https://github.com/systemd/systemd",
+      "purpose": "Existing services, cgroups, login and device lifecycle.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "K",
+      "name": "glibc",
+      "url": "https://sourceware.org/git/glibc.git",
+      "purpose": "Existing C library.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "systemd sysupdate",
+      "url": "https://www.freedesktop.org/software/systemd/man/latest/systemd-sysupdate.html",
+      "purpose": "Review for image update primitives; preserve current transaction manager.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "RAUC",
+      "url": "https://github.com/rauc/rauc",
+      "purpose": "Signed image update and recovery reference.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "OSTree",
+      "url": "https://github.com/ostreedev/ostree",
+      "purpose": "Content-addressed OS deployments; compare with existing generations.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "SquashFS tools",
+      "url": "https://github.com/plougher/squashfs-tools",
+      "purpose": "Compact read-only optional media.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Build, distribution and package integration",
+      "priority": "R",
+      "name": "EROFS utilities",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git/",
+      "purpose": "Compressed read-only filesystem candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Wayland",
+      "url": "https://gitlab.freedesktop.org/wayland/wayland",
+      "purpose": "Display protocol and client/server library.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Wayland protocols",
+      "url": "https://gitlab.freedesktop.org/wayland/wayland-protocols",
+      "purpose": "Standard extension definitions.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "libdrm",
+      "url": "https://gitlab.freedesktop.org/mesa/drm",
+      "purpose": "DRM/KMS userspace interface.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Mesa",
+      "url": "https://gitlab.freedesktop.org/mesa/mesa",
+      "purpose": "Open graphics drivers; select needed drivers only, retain software fallback.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "libinput",
+      "url": "https://gitlab.freedesktop.org/libinput/libinput",
+      "purpose": "Keyboard, pointer and touch input.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "libxkbcommon",
+      "url": "https://github.com/xkbcommon/libxkbcommon",
+      "purpose": "Keyboard layouts and compose.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "pixman",
+      "url": "https://gitlab.freedesktop.org/pixman/pixman",
+      "purpose": "Software pixel rendering.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "wlroots",
+      "url": "https://gitlab.freedesktop.org/wlroots/wlroots",
+      "purpose": "Compositor building blocks; match Labwc ABI/version.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Labwc",
+      "url": "https://github.com/labwc/labwc",
+      "purpose": "Preferred conventional stacking compositor candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "Weston",
+      "url": "https://gitlab.freedesktop.org/wayland/weston",
+      "purpose": "Reference compositor and alternative first graphical boot if package compatibility wins.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "Smithay",
+      "url": "https://github.com/Smithay/smithay",
+      "purpose": "Rust compositor library; do not write a new compositor without proven need.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "Sway",
+      "url": "https://github.com/swaywm/sway",
+      "purpose": "Alternative tiling compositor, not default.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Xwayland",
+      "url": "https://gitlab.freedesktop.org/xorg/xserver",
+      "purpose": "Optional legacy X11 client support.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "FreeType",
+      "url": "https://gitlab.freedesktop.org/freetype/freetype",
+      "purpose": "Font rasterization.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "HarfBuzz",
+      "url": "https://github.com/harfbuzz/harfbuzz",
+      "purpose": "Text shaping.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "fontconfig",
+      "url": "https://gitlab.freedesktop.org/fontconfig/fontconfig",
+      "purpose": "Font discovery and configuration.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Noto fonts",
+      "url": "https://github.com/notofonts",
+      "purpose": "Select needed scripts, avoid shipping every font.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Qt Base",
+      "url": "https://github.com/qt/qtbase",
+      "purpose": "Candidate shared toolkit; verify compatible Qt version and license.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Qt Wayland",
+      "url": "https://github.com/qt/qtwayland",
+      "purpose": "Qt native Wayland support.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "GTK",
+      "url": "https://gitlab.gnome.org/GNOME/gtk",
+      "purpose": "Alternative toolkit; avoid duplicate mandatory stacks.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "Slint",
+      "url": "https://github.com/slint-ui/slint",
+      "purpose": "Candidate custom native UI; review licensing and Rust MSRV.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "wgpu",
+      "url": "https://github.com/gfx-rs/wgpu",
+      "purpose": "Custom accelerated views only where justified.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "D-Bus",
+      "url": "https://gitlab.freedesktop.org/dbus/dbus",
+      "purpose": "Session IPC; privileged requests still go through broker.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "xdg desktop specifications",
+      "url": "https://specifications.freedesktop.org/",
+      "purpose": "Application entries, autostart, MIME, desktop interoperability.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "seatd",
+      "url": "https://git.sr.ht/~kennylevinsen/seatd",
+      "purpose": "Alternative seat access; prefer existing logind where sufficient.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "Linux-PAM",
+      "url": "https://github.com/linux-pam/linux-pam",
+      "purpose": "Human session authentication.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "greetd",
+      "url": "https://git.sr.ht/~kennylevinsen/greetd",
+      "purpose": "Optional minimal login manager, subject to package support.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "SDDM",
+      "url": "https://github.com/sddm/sddm",
+      "purpose": "Alternative graphical login manager.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "polkit",
+      "url": "https://gitlab.freedesktop.org/polkit/polkit",
+      "purpose": "Constrain human privileged actions; do not bypass Homestead policy.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "xdg-desktop-portal",
+      "url": "https://github.com/flatpak/xdg-desktop-portal",
+      "purpose": "Mediated desktop integration and file dialogs.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "A",
+      "name": "xdg-desktop-portal-wlr",
+      "url": "https://github.com/emersion/xdg-desktop-portal-wlr",
+      "purpose": "Wayland screenshot/screencast portal where compatible.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Graphics, display and session foundation",
+      "priority": "R",
+      "name": "xdg-desktop-portal-lxqt",
+      "url": "https://github.com/lxqt/xdg-desktop-portal-lxqt",
+      "purpose": "LXQt portal backend candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt",
+      "url": "https://github.com/lxqt/lxqt",
+      "purpose": "Preferred desktop family; select coherent versions.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt Wayland session",
+      "url": "https://github.com/lxqt/lxqt-wayland-session",
+      "purpose": "Reuse session integration with Labwc.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt session",
+      "url": "https://github.com/lxqt/lxqt-session",
+      "purpose": "Session lifecycle.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt panel",
+      "url": "https://github.com/lxqt/lxqt-panel",
+      "purpose": "Taskbar and desktop status.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "PCManFM-Qt",
+      "url": "https://github.com/lxqt/pcmanfm-qt",
+      "purpose": "File manager and desktop.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "libfm-qt",
+      "url": "https://github.com/lxqt/libfm-qt",
+      "purpose": "File management support library.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt runner",
+      "url": "https://github.com/lxqt/lxqt-runner",
+      "purpose": "Application launcher.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt config",
+      "url": "https://github.com/lxqt/lxqt-config",
+      "purpose": "Settings UI.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt notifications",
+      "url": "https://github.com/lxqt/lxqt-notificationd",
+      "purpose": "Notifications.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt power management",
+      "url": "https://github.com/lxqt/lxqt-powermanagement",
+      "purpose": "Session power controls; broker-mediated policy.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt policykit agent",
+      "url": "https://github.com/lxqt/lxqt-policykit",
+      "purpose": "Human authentication prompts.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Qps",
+      "url": "https://github.com/lxqt/qps",
+      "purpose": "Process monitor.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "QTerminal",
+      "url": "https://github.com/lxqt/qterminal",
+      "purpose": "Qt terminal alternative; select one default terminal.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Foot",
+      "url": "https://codeberg.org/dnkl/foot",
+      "purpose": "Lightweight Wayland terminal.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "R",
+      "name": "Alacritty",
+      "url": "https://github.com/alacritty/alacritty",
+      "purpose": "Alternative accelerated terminal.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "FeatherPad",
+      "url": "https://github.com/tsujan/FeatherPad",
+      "purpose": "Native text editor.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXImage-Qt",
+      "url": "https://github.com/lxqt/lximage-qt",
+      "purpose": "Image viewer.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "LXQt Archiver",
+      "url": "https://github.com/lxqt/lxqt-archiver",
+      "purpose": "Archive UI; test extraction safety.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Kanshi",
+      "url": "https://gitlab.freedesktop.org/emersion/kanshi",
+      "purpose": "Display profiles; confirm compositor support.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "wlr-randr",
+      "url": "https://gitlab.freedesktop.org/emersion/wlr-randr",
+      "purpose": "Display configuration command.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Swaylock",
+      "url": "https://github.com/swaywm/swaylock",
+      "purpose": "Session lock; verify compatible protocol and PAM.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Swayidle",
+      "url": "https://github.com/swaywm/swayidle",
+      "purpose": "Idle hooks; no AI authorization coupling.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "wl-clipboard",
+      "url": "https://github.com/bugaevc/wl-clipboard",
+      "purpose": "Clipboard command tools.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Grim",
+      "url": "https://gitlab.freedesktop.org/emersion/grim",
+      "purpose": "Screenshot utility.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "A",
+      "name": "Slurp",
+      "url": "https://github.com/emersion/slurp",
+      "purpose": "Region selection.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "R",
+      "name": "Waybar",
+      "url": "https://github.com/Alexays/Waybar",
+      "purpose": "Alternative panel; do not ship alongside LXQt panel by default.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "R",
+      "name": "Fuzzel",
+      "url": "https://codeberg.org/dnkl/fuzzel",
+      "purpose": "Alternative application launcher.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "R",
+      "name": "Raspberry Pi desktop recipes",
+      "url": "https://github.com/raspberrypi-ui/rpd-metas",
+      "purpose": "Reference working Labwc desktop dependencies; not Pi-specific binaries.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "R",
+      "name": "Raspberry Pi desktop configuration",
+      "url": "https://github.com/raspberrypi-ui/raspberrypi-ui-mods",
+      "purpose": "Reference session defaults and lightweight integration.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "C",
+      "name": "Firefox",
+      "url": "https://firefox-source-docs.mozilla.org/",
+      "purpose": "Optional browser; sandbox and update plan required.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "C",
+      "name": "LibreOffice",
+      "url": "https://github.com/LibreOffice/core",
+      "purpose": "Optional office tools.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "C",
+      "name": "Okular",
+      "url": "https://invent.kde.org/graphics/okular",
+      "purpose": "PDF/document viewer candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "C",
+      "name": "mpv",
+      "url": "https://github.com/mpv-player/mpv",
+      "purpose": "Optional media player.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "C",
+      "name": "CUPS",
+      "url": "https://github.com/OpenPrinting/cups",
+      "purpose": "Printing only if required.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Conventional desktop and applications",
+      "priority": "R",
+      "name": "KDE Plasma",
+      "url": "https://invent.kde.org/plasma",
+      "purpose": "Reference advanced desktop UI; avoid entire duplicate environment.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "K",
+      "name": "linux-firmware",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/",
+      "purpose": "Select hardware-required firmware; check redistribution terms.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "K",
+      "name": "hwloc",
+      "url": "https://github.com/open-mpi/hwloc",
+      "purpose": "CPU/NUMA topology.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "K",
+      "name": "numactl",
+      "url": "https://github.com/numactl/numactl",
+      "purpose": "NUMA allocation and affinity.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "K",
+      "name": "smartmontools",
+      "url": "https://www.smartmontools.org/",
+      "purpose": "Storage health.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "K",
+      "name": "nvme-cli",
+      "url": "https://github.com/linux-nvme/nvme-cli",
+      "purpose": "NVMe device management.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "K",
+      "name": "lm-sensors",
+      "url": "https://github.com/lm-sensors/lm-sensors",
+      "purpose": "Thermal and sensor readings.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "NetworkManager",
+      "url": "https://gitlab.freedesktop.org/NetworkManager/NetworkManager",
+      "purpose": "Optional graphical network profile; avoid competing network managers.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "wpa_supplicant and hostapd",
+      "url": "https://w1.fi/",
+      "purpose": "Wireless authentication.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "R",
+      "name": "iwd",
+      "url": "https://git.kernel.org/pub/scm/network/wireless/iwd.git/",
+      "purpose": "Alternative wireless backend.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "BlueZ",
+      "url": "https://github.com/bluez/bluez",
+      "purpose": "Optional Bluetooth.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "PipeWire",
+      "url": "https://gitlab.freedesktop.org/pipewire/pipewire",
+      "purpose": "Audio and video service.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "WirePlumber",
+      "url": "https://gitlab.freedesktop.org/pipewire/wireplumber",
+      "purpose": "PipeWire session management.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "ALSA library",
+      "url": "https://github.com/alsa-project/alsa-lib",
+      "purpose": "Linux sound API.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "UDisks2",
+      "url": "https://github.com/storaged-project/udisks",
+      "purpose": "Removable storage service with explicit access policies.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "upower",
+      "url": "https://gitlab.freedesktop.org/upower/upower",
+      "purpose": "Laptop battery and power info.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "t2linux documentation",
+      "url": "https://wiki.t2linux.org/",
+      "purpose": "Identify exact Intel Mac hardware before driver selection.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "A",
+      "name": "t2linux source projects",
+      "url": "https://github.com/t2linux",
+      "purpose": "Apple T2 kernel and support candidates; inspect hardware match and patch compatibility.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "NVIDIA open kernel modules",
+      "url": "https://github.com/NVIDIA/open-gpu-kernel-modules",
+      "purpose": "GPU driver candidate; verify exact GPU, matching userspace and license; not a whole CUDA stack.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "CUDA samples",
+      "url": "https://github.com/NVIDIA/cuda-samples",
+      "purpose": "Hardware validation examples; driver/toolkit licensing separate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "ROCm",
+      "url": "https://github.com/ROCm/ROCm",
+      "purpose": "AMD compute stack; check supported hardware and kernel versions.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "Vulkan loader",
+      "url": "https://github.com/KhronosGroup/Vulkan-Loader",
+      "purpose": "Optional Vulkan runtime.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "QEMU",
+      "url": "https://gitlab.com/qemu-project/qemu",
+      "purpose": "VM testing and optional virtualization; not required in production.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "libvirt",
+      "url": "https://gitlab.com/libvirt/libvirt",
+      "purpose": "Optional VM management.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "Wine",
+      "url": "https://gitlab.winehq.org/wine/wine",
+      "purpose": "Selected Windows application compatibility; isolate untrusted apps.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Hardware, network, audio and native deployment",
+      "priority": "C",
+      "name": "Proton",
+      "url": "https://github.com/ValveSoftware/Proton",
+      "purpose": "Reference compatibility patches, optional not default.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "K",
+      "name": "cryptsetup",
+      "url": "https://gitlab.com/cryptsetup/cryptsetup",
+      "purpose": "Existing LUKS2 and verity tools.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "K",
+      "name": "OpenSSL",
+      "url": "https://github.com/openssl/openssl",
+      "purpose": "Existing cryptography; no custom algorithms.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "K",
+      "name": "libseccomp",
+      "url": "https://github.com/seccomp/libseccomp",
+      "purpose": "Existing syscall filtering.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "K",
+      "name": "nftables",
+      "url": "https://git.netfilter.org/nftables/",
+      "purpose": "Existing firewall.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "K",
+      "name": "e2fsprogs",
+      "url": "https://git.kernel.org/pub/scm/fs/ext2/e2fsprogs.git/",
+      "purpose": "Existing ext4 and project quota foundation.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "Linux cgroup v2",
+      "url": "https://docs.kernel.org/admin-guide/cgroup-v2.html",
+      "purpose": "Hardware-aware resource control; use existing broker and systemd.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "Linux dm-verity",
+      "url": "https://docs.kernel.org/admin-guide/device-mapper/verity.html",
+      "purpose": "Existing verified root foundation; firmware trust remains separate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "TPM2 tools",
+      "url": "https://github.com/tpm2-software/tpm2-tools",
+      "purpose": "TPM enrollment and attestation primitives.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "TPM2 TSS",
+      "url": "https://github.com/tpm2-software/tpm2-tss",
+      "purpose": "TPM software interface.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "libfido2",
+      "url": "https://github.com/Yubico/libfido2",
+      "purpose": "Optional genuine hardware authenticator; KDATA mass storage is not a FIDO token.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "exfatprogs",
+      "url": "https://github.com/exfatprogs/exfatprogs",
+      "purpose": "Covenant filesystem inspection; never format physical media without owner approval.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "Linux USB documentation",
+      "url": "https://docs.kernel.org/driver-api/usb/index.html",
+      "purpose": "Device lifecycle and disconnect; software presence is not unique authentication.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "Btrfs tools",
+      "url": "https://github.com/kdave/btrfs-progs",
+      "purpose": "Evaluate snapshots/reflinks on encrypted storage; no migration until tested.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "LVM2",
+      "url": "https://gitlab.com/lvmteam/lvm2",
+      "purpose": "Alternative thin snapshots; retain only required tools.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "Bubblewrap",
+      "url": "https://github.com/containers/bubblewrap",
+      "purpose": "Sandbox reference/candidate; broker remains authoritative.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "Linux Landlock",
+      "url": "https://docs.kernel.org/userspace-api/landlock.html",
+      "purpose": "Additional filesystem isolation if available.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "audit userspace",
+      "url": "https://github.com/linux-audit/audit-userspace",
+      "purpose": "Kernel event collection; audit rotation must preserve verification.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "ClamAV",
+      "url": "https://github.com/Cisco-Talos/clamav",
+      "purpose": "Optional malware scanner; no always-on overhead unless justified.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "YARA",
+      "url": "https://github.com/VirusTotal/yara",
+      "purpose": "Optional content rules; never execute inspected content.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "restic",
+      "url": "https://github.com/restic/restic",
+      "purpose": "Encrypted deduplicated backups candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "R",
+      "name": "BorgBackup",
+      "url": "https://github.com/borgbackup/borg",
+      "purpose": "Alternative backup engine, optional Python dependency.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "B",
+      "name": "rsync",
+      "url": "https://github.com/RsyncProject/rsync",
+      "purpose": "Controlled file transfer/backup.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "R",
+      "name": "EDK II",
+      "url": "https://github.com/tianocore/edk2",
+      "purpose": "UEFI/OVMF test firmware reference.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "R",
+      "name": "swtpm",
+      "url": "https://github.com/stefanberger/swtpm",
+      "purpose": "Virtual TPM tests, not evidence of hardware security.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "R",
+      "name": "sbsigntools",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/jejb/sbsigntools.git/",
+      "purpose": "UEFI signing tools candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Security, storage and recovery (preserve current architecture)",
+      "priority": "R",
+      "name": "Open Quantum Safe liboqs",
+      "url": "https://github.com/open-quantum-safe/liboqs",
+      "purpose": "Research hybrid PQC only; no new production crypto scheme.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "B",
+      "name": "llama.cpp",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "purpose": "First local inference candidate; persistent unprivileged worker, measured model support.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "B",
+      "name": "llama.cpp server docs",
+      "url": "https://github.com/ggml-org/llama.cpp/tree/master/tools/server",
+      "purpose": "Real API integration reference; disable unapproved tool execution and network exposure.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "vLLM",
+      "url": "https://github.com/vllm-project/vllm",
+      "purpose": "Optional throughput-oriented engine; Python/CUDA dependencies separate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "SGLang",
+      "url": "https://github.com/sgl-project/sglang",
+      "purpose": "Alternative serving engine for measured workloads.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "ONNX Runtime",
+      "url": "https://github.com/microsoft/onnxruntime",
+      "purpose": "Portable model execution candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Candle",
+      "url": "https://github.com/huggingface/candle",
+      "purpose": "Rust inference library candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Burn",
+      "url": "https://github.com/tracel-ai/burn",
+      "purpose": "Rust tensor framework candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "PyTorch",
+      "url": "https://github.com/pytorch/pytorch",
+      "purpose": "Optional training/research engine.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Hugging Face Transformers",
+      "url": "https://github.com/huggingface/transformers",
+      "purpose": "Optional model architecture reference; no remote code execution by default.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "PEFT",
+      "url": "https://github.com/huggingface/peft",
+      "purpose": "Optional adapter training.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "safetensors",
+      "url": "https://github.com/huggingface/safetensors",
+      "purpose": "Safe tensor file format and parsing.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "B",
+      "name": "Model Context Protocol",
+      "url": "https://github.com/modelcontextprotocol/modelcontextprotocol",
+      "purpose": "Structured interoperability reference; does not grant tool authority.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "B",
+      "name": "JSON Schema",
+      "url": "https://json-schema.org/",
+      "purpose": "Typed tool inputs/outputs and generated UI contracts.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "tree-sitter",
+      "url": "https://github.com/tree-sitter/tree-sitter",
+      "purpose": "Source parsing for Forge.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "ripgrep",
+      "url": "https://github.com/BurntSushi/ripgrep",
+      "purpose": "Fast source search; optional developer profile.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Universal Ctags",
+      "url": "https://github.com/universal-ctags/ctags",
+      "purpose": "Source indexing.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Git",
+      "url": "https://github.com/git/git",
+      "purpose": "Existing version history and project operations.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "libgit2",
+      "url": "https://github.com/libgit2/libgit2",
+      "purpose": "Structured Git API if existing CLI adapter insufficient.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "gix",
+      "url": "https://github.com/GitoxideLabs/gitoxide",
+      "purpose": "Alternative Rust Git library; avoid duplicate implementations.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "clangd",
+      "url": "https://github.com/llvm/llvm-project",
+      "purpose": "C/C++ language server and compiler tooling.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "rust-analyzer",
+      "url": "https://github.com/rust-lang/rust-analyzer",
+      "purpose": "Rust language services.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Language Server Protocol",
+      "url": "https://github.com/microsoft/language-server-protocol",
+      "purpose": "Editor and Forge code intelligence interface.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "Doxygen",
+      "url": "https://github.com/doxygen/doxygen",
+      "purpose": "Native code documentation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Pilot, inference and Forge interfaces",
+      "priority": "C",
+      "name": "mdBook",
+      "url": "https://github.com/rust-lang/mdBook",
+      "purpose": "Local project documentation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "FreeCAD",
+      "url": "https://github.com/FreeCAD/FreeCAD",
+      "purpose": "Parametric CAD; reuse UI and native geometry engine.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Open CASCADE",
+      "url": "https://github.com/Open-Cascade-SAS/OCCT",
+      "purpose": "STEP/BREP geometry kernel.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Blender",
+      "url": "https://github.com/blender/blender",
+      "purpose": "3D modelling and rendering.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "CfdOF",
+      "url": "https://github.com/jaheyns/CfdOF",
+      "purpose": "FreeCAD/OpenFOAM integration reference; verify compatible versions.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "OpenFOAM Foundation",
+      "url": "https://github.com/OpenFOAM",
+      "purpose": "CFD solver family; select one compatible distribution.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "OpenFOAM OpenCFD",
+      "url": "https://develop.openfoam.com/Development/openfoam",
+      "purpose": "Alternative CFD distribution; do not conflate APIs.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "SU2",
+      "url": "https://github.com/su2code/SU2",
+      "purpose": "CFD and optimization alternative.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "CalculiX",
+      "url": "https://www.calculix.de/",
+      "purpose": "Structural FEM solver.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "MFEM",
+      "url": "https://github.com/mfem/mfem",
+      "purpose": "Finite element library.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "deal.II",
+      "url": "https://github.com/dealii/dealii",
+      "purpose": "Alternative finite element framework.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Elmer",
+      "url": "https://github.com/ElmerCSC/elmerfem",
+      "purpose": "Multiphysics FEM.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Gmsh",
+      "url": "https://gitlab.onelab.info/gmsh/gmsh",
+      "purpose": "Mesh generation; check library licensing.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Netgen",
+      "url": "https://github.com/NGSolve/netgen",
+      "purpose": "Alternative geometry mesher.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "VTK",
+      "url": "https://gitlab.kitware.com/vtk/vtk",
+      "purpose": "Real geometry/mesh and scientific rendering.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "ParaView",
+      "url": "https://gitlab.kitware.com/paraview/paraview",
+      "purpose": "Scientific visualization and live data reference.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "CGAL",
+      "url": "https://github.com/CGAL/cgal",
+      "purpose": "Computational geometry; verify per-component license.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Open3D",
+      "url": "https://github.com/isl-org/Open3D",
+      "purpose": "Point cloud and 3D processing.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Assimp",
+      "url": "https://github.com/assimp/assimp",
+      "purpose": "3D interchange parsing.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "OpenUSD",
+      "url": "https://github.com/PixarAnimationStudios/OpenUSD",
+      "purpose": "Scene interchange candidate; not a CAD truth format.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "glTF",
+      "url": "https://github.com/KhronosGroup/glTF",
+      "purpose": "Visualization asset interchange, not exact engineering geometry.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "KiCad",
+      "url": "https://gitlab.com/kicad/code/kicad",
+      "purpose": "Electrical CAD.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "ngspice",
+      "url": "https://ngspice.sourceforge.io/",
+      "purpose": "Circuit simulation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Xyce",
+      "url": "https://github.com/Xyce/Xyce",
+      "purpose": "Alternative circuit solver.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Meep",
+      "url": "https://github.com/NanoComp/meep",
+      "purpose": "Electromagnetic FDTD simulation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "openEMS",
+      "url": "https://github.com/thliebig/openEMS",
+      "purpose": "Electromagnetic solver alternative.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Verilator",
+      "url": "https://github.com/verilator/verilator",
+      "purpose": "HDL simulation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Yosys",
+      "url": "https://github.com/YosysHQ/yosys",
+      "purpose": "Logic synthesis.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "nextpnr",
+      "url": "https://github.com/YosysHQ/nextpnr",
+      "purpose": "FPGA place and route.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "Icarus Verilog",
+      "url": "https://github.com/steveicarus/iverilog",
+      "purpose": "Alternative HDL simulator.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "OpenROAD",
+      "url": "https://github.com/The-OpenROAD-Project/OpenROAD",
+      "purpose": "Optional digital implementation workflow.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "PrusaSlicer",
+      "url": "https://github.com/prusa3d/PrusaSlicer",
+      "purpose": "Manufacturing slicing candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "CuraEngine",
+      "url": "https://github.com/Ultimaker/CuraEngine",
+      "purpose": "Alternative slicing engine.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "OpenModelica",
+      "url": "https://github.com/OpenModelica/OpenModelica",
+      "purpose": "Digital twin and system simulation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Engineering engines and real visualization",
+      "priority": "C",
+      "name": "FMI standard",
+      "url": "https://github.com/modelica/fmi-standard",
+      "purpose": "Model exchange and co-simulation interface.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "OpenBLAS",
+      "url": "https://github.com/OpenMathLib/OpenBLAS",
+      "purpose": "Optimized CPU BLAS; benchmark on actual Zen hardware.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "BLIS",
+      "url": "https://github.com/flame/blis",
+      "purpose": "Alternative CPU BLAS.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Reference LAPACK",
+      "url": "https://github.com/Reference-LAPACK/lapack",
+      "purpose": "Numerical reference and matrix routines.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Eigen",
+      "url": "https://gitlab.com/libeigen/eigen",
+      "purpose": "C++ linear algebra.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "FFTW",
+      "url": "https://github.com/FFTW/fftw3",
+      "purpose": "Fast Fourier transforms; review license.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "SuiteSparse",
+      "url": "https://github.com/DrTimothyAldenDavis/SuiteSparse",
+      "purpose": "Sparse matrix algorithms; per-library licenses.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "PETSc",
+      "url": "https://gitlab.com/petsc/petsc",
+      "purpose": "Parallel numerical solvers.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "hypre",
+      "url": "https://github.com/hypre-space/hypre",
+      "purpose": "Scalable preconditioning.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Trilinos",
+      "url": "https://github.com/trilinos/Trilinos",
+      "purpose": "Alternative numerical infrastructure.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "SUNDIALS",
+      "url": "https://github.com/LLNL/sundials",
+      "purpose": "ODE/DAE integrators.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "GSL",
+      "url": "https://www.gnu.org/software/gsl/",
+      "purpose": "Scientific numerical primitives.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "MPFR",
+      "url": "https://www.mpfr.org/",
+      "purpose": "High-precision independent verification.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "GMP",
+      "url": "https://gmplib.org/",
+      "purpose": "Arbitrary precision arithmetic.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "FLINT",
+      "url": "https://github.com/flintlib/flint",
+      "purpose": "Exact mathematics.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "NumPy",
+      "url": "https://github.com/numpy/numpy",
+      "purpose": "Optional scientific profile.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "SciPy",
+      "url": "https://github.com/scipy/scipy",
+      "purpose": "Optional scientific profile.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "SymPy",
+      "url": "https://github.com/sympy/sympy",
+      "purpose": "Optional symbolic verification.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Open MPI",
+      "url": "https://github.com/open-mpi/ompi",
+      "purpose": "Distributed jobs; isolate network permissions.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "MPICH",
+      "url": "https://github.com/pmodels/mpich",
+      "purpose": "Alternative MPI implementation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "UCX",
+      "url": "https://github.com/openucx/ucx",
+      "purpose": "High-performance communications if supported.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "NCCL",
+      "url": "https://github.com/NVIDIA/nccl",
+      "purpose": "NVIDIA collective communication.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "RCCL",
+      "url": "https://github.com/ROCm/rccl",
+      "purpose": "AMD collective communication.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Kokkos",
+      "url": "https://github.com/kokkos/kokkos",
+      "purpose": "Portable parallel computation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "oneTBB",
+      "url": "https://github.com/uxlfoundation/oneTBB",
+      "purpose": "CPU task parallelism.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Rayon",
+      "url": "https://github.com/rayon-rs/rayon",
+      "purpose": "Rust data parallelism.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Google Highway",
+      "url": "https://github.com/google/highway",
+      "purpose": "Portable SIMD dispatch.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "xsimd",
+      "url": "https://github.com/xtensor-stack/xsimd",
+      "purpose": "Alternative C++ SIMD abstraction.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "CUTLASS",
+      "url": "https://github.com/NVIDIA/cutlass",
+      "purpose": "GPU kernel templates for matching NVIDIA hardware.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Slurm",
+      "url": "https://github.com/SchedMD/slurm",
+      "purpose": "Reference for scheduler design; not a mandatory cluster daemon.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "HDF5",
+      "url": "https://github.com/HDFGroup/hdf5",
+      "purpose": "Scientific data storage.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "ADIOS2",
+      "url": "https://github.com/ornladios/ADIOS2",
+      "purpose": "Large distributed simulation IO.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "Apache Arrow",
+      "url": "https://github.com/apache/arrow",
+      "purpose": "Columnar interchange candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "SQLite",
+      "url": "https://sqlite.org/src/doc/trunk/README.md",
+      "purpose": "Local metadata; prefer existing store when adequate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "LMDB",
+      "url": "https://github.com/LMDB/lmdb",
+      "purpose": "Local key-value database.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Numerical performance and distributed computation",
+      "priority": "C",
+      "name": "DuckDB",
+      "url": "https://github.com/duckdb/duckdb",
+      "purpose": "Optional analytical database.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "GCC",
+      "url": "https://gcc.gnu.org/git.html",
+      "purpose": "Existing compiler SDK.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "LLVM",
+      "url": "https://github.com/llvm/llvm-project",
+      "purpose": "Optional Clang/LLD toolchain and optimization tooling.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "Rust",
+      "url": "https://github.com/rust-lang/rust",
+      "purpose": "Existing pinned compiler; verify MSRV before new dependencies.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "R",
+      "name": "Swift",
+      "url": "https://github.com/swiftlang/swift",
+      "purpose": "Evaluate native/static or embedded compilation only with measured benefit.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "CMake",
+      "url": "https://github.com/Kitware/CMake",
+      "purpose": "Existing SDK build tools.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "Ninja",
+      "url": "https://github.com/ninja-build/ninja",
+      "purpose": "Existing SDK build tools.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "R",
+      "name": "Meson",
+      "url": "https://github.com/mesonbuild/meson",
+      "purpose": "Host build dependency for desktop projects.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "ccache",
+      "url": "https://github.com/ccache/ccache",
+      "purpose": "Existing shared build cache.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "sccache",
+      "url": "https://github.com/mozilla/sccache",
+      "purpose": "Alternative cache only if useful.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "Google Benchmark",
+      "url": "https://github.com/google/benchmark",
+      "purpose": "Native microbenchmarks.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "Criterion.rs",
+      "url": "https://github.com/bheisler/criterion.rs",
+      "purpose": "Rust benchmarks.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "hyperfine",
+      "url": "https://github.com/sharkdp/hyperfine",
+      "purpose": "Repeatable CLI benchmarks.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "Linux perf",
+      "url": "https://perf.wiki.kernel.org/",
+      "purpose": "CPU profiling; validate permissions and hardware counters.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "FlameGraph",
+      "url": "https://github.com/brendangregg/FlameGraph",
+      "purpose": "Profiling visualization.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "fio",
+      "url": "https://github.com/axboe/fio",
+      "purpose": "Storage benchmarks on disposable test files.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "stress-ng",
+      "url": "https://github.com/ColinIanKing/stress-ng",
+      "purpose": "Controlled hardware stress tests.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "JupyterLab",
+      "url": "https://github.com/jupyterlab/jupyterlab",
+      "purpose": "Optional scientific notebooks, not Core.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "Jupyter Server",
+      "url": "https://github.com/jupyter-server/jupyter_server",
+      "purpose": "Notebook backend; local authentication and isolation.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "Zotero",
+      "url": "https://github.com/zotero/zotero",
+      "purpose": "Research library/reference management candidate.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "Pandoc",
+      "url": "https://github.com/jgm/pandoc",
+      "purpose": "Optional document conversion.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "C",
+      "name": "Tesseract",
+      "url": "https://github.com/tesseract-ocr/tesseract",
+      "purpose": "Optional OCR for research documents.",
+      "status": "candidate; verify against local pinned tree"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "GStack",
+      "url": "https://github.com/garrytan/gstack",
+      "purpose": "Already adapted locally; use recorded pinned review, not installer.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "PStack",
+      "url": "https://github.com/cursor/plugins/tree/main/pstack",
+      "purpose": "Already adapted locally.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "Matt Pocock skills",
+      "url": "https://github.com/mattpocock/skills",
+      "purpose": "Already adapted locally.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "Karpathy LLM Wiki",
+      "url": "https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f",
+      "purpose": "Already adapted locally as indexed knowledge.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "RTK",
+      "url": "https://github.com/rtk-ai/rtk",
+      "purpose": "Already adapted locally; no upstream hooks or engine required.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    },
+    {
+      "subsystem": "Developer tools, benchmarking and research",
+      "priority": "K",
+      "name": "Caveman",
+      "url": "https://github.com/JuliusBrussee/caveman",
+      "purpose": "Already adapted locally; no upstream installer required.",
+      "status": "existing or reviewed reference; confirm installed profile"
+    }
+  ]
+}

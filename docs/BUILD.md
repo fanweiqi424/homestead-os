@@ -24,11 +24,12 @@ python3 scripts/homestead.py bootstrap
 python3 scripts/homestead.py trust
 python3 scripts/homestead.py sync
 python3 scripts/homestead.py build
+python3 scripts/homestead.py inference
 python3 scripts/homestead.py smoke
-python3 scripts/homestead.py cycle
+python3 scripts/homestead.py cycle --timeout 480
 python3 scripts/homestead.py pilot --timeout 420
 python3 scripts/homestead.py security --timeout 600
-python3 scripts/homestead.py verified-boot --generation 4 --timeout 240
+python3 scripts/homestead.py verified-boot --generation 5 --timeout 360
 python3 scripts/homestead.py benchmark --runs 3
 
 # Separate SDK validation uses the prepared engineering builder outputs
@@ -108,7 +109,9 @@ one passing JSON result, QEMU exit zero and a kernel power-down marker.
 Raw serial output is kept in memory and not published, since boot output may
 contain identifiers. Only the sanitized report is saved. Keep artifacts local;
 they inherit local authentication from the existing build. After all boots pass, the workflow removes the exported kernel and disk and
-the matching builder-side test copy. It retains only reports on the host.
+the matching builder-side test copy. It retains reports on the host.
+The verified boot suite also retains the signed metadata, verity tree and
+initramfs required for export.
 The cleanup validates the run ID, revision and directory contents. Failed
 tests retain their disposable copies for diagnosis. Recovery checkpoints
 are outside the workflow.
@@ -128,7 +131,7 @@ reports for that exact build. The SDK remains separate from the system
 image. The Phase 2 export predates these additional gates.
 
 Record the public fingerprint printed by `verified-boot` independently.
-`python3 scripts/homestead.py export --boot-id 004 --docker-context desktop-linux --generation 4 --anchor SHA256`
+`python3 scripts/homestead.py export --boot-id 004 --docker-context desktop-linux --generation 5 --anchor SHA256`
 exports the original, uninjected files into a new sibling `boot-004` directory.
 Choose an unused three-digit number. Transfer is sparse and SHA-256 verified.
 The command reads back the SSD files, writes local checksums and provenance,
@@ -141,7 +144,8 @@ and must stay private.
 `security` provisions an encrypted regular file on a disposable guest
 disk. Only the guest formats the newly created virtual volume. No host
 device is accepted. The runner uses synthetic key material and tests
-enforcement as both locked workspace users.
+enforcement as both locked workspace users. See [storage and recovery](SECURITY.md)
+for the transaction boundaries and the separate persistent `cycle` test.
 
 `verified-boot` uses the builder's target veritysetup and a minimal
 initramfs. The host requires the existing Python cryptography library,
@@ -152,7 +156,7 @@ tests a normal entry, two read-only fault overlays and a safe entry.
 Each VM gets a fresh volatile writable layer.
 
 Check an already exported directory without Docker or network access
-using `python3 scripts/homestead.py verify-media --boot-id 004 --generation 4 --anchor SHA256`.
+using `python3 scripts/homestead.py verify-media --boot-id 004 --generation 5 --anchor SHA256`.
 Supply the separately recorded fingerprint and minimum accepted generation.
 Trusting a fingerprint from the same untrusted directory defeats pinning.
 These offline entries assume a trusted host verifier and kernel handoff.
@@ -174,10 +178,23 @@ For separate SDK media, the guest rebuild and the recovery cycle, see
 [development tools](DEVELOPMENT-TOOLS.md). See [native migration](NATIVE-MIGRATION.md)
 for discovery methodology and results.
 
+## Pilot qualification
+
+After the Core toolchain is ready, `inference` uses the reviewed
+[llama.cpp archive](knowledge/phase4-sources.md) already staged in the
+builder at `/workspace/homestead-dev/inference/b10702.tar.gz`. It checks
+the source and license and cross-compiles the CPU server offline. It
+can reuse a matching cached result. No installer runs. The separate
+`pilot` action checks both SHA-256 pins in `build/recipe.json` against the
+server and a deterministic GGUF generated on the builder. A pin mismatch
+requires investigation before testing.
+
 The [Pilot suite](PILOT.md) uses the same isolated profile and no NIC.
-It injects a synthetic local runner, Covenant simulator and single-use
-loopback provider into disposable QA media. The owner CLI and model
-workers ship without a signing key, configured model or API credential.
+Only disposable QA copies get this engine and vector, the synthetic
+protocol runners, Covenant simulator and single-use loopback provider.
+QEMU supplies a temporary USB storage device, hot-unplug via a local QMP
+socket and two virtual DRM devices. The owner CLI and model workers ship
+without a signing key, configured model or API credential.
 The VM success marker requires every check and a clean power-down. The
 three-second removal limit includes polling the persisted terminal state
 and checking that the model and its child have exited. It is a VM test

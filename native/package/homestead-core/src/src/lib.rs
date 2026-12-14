@@ -4,6 +4,7 @@ pub mod authority;
 pub mod content;
 pub mod crypto;
 pub mod private;
+pub mod resources;
 pub mod sandbox;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

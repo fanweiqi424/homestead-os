@@ -124,28 +124,119 @@ class WorkflowTests(unittest.TestCase):
 
     def test_security_evidence_requires_isolated_advice_and_enforcement(self):
         checks = dict.fromkeys(host.QA_CHECKS["security"], True)
+        def evaluate(checked, size="HOMESTEAD_CIPHERTEXT 67108864 71303168"):
+            payload = dict(suite="security", passed=True, error=None, checks=checked)
+            return host.parse_qa(size+"\nHOMESTEAD_QA " + json.dumps(payload) + " Power down", 0, "security")
+        self.assertEqual(evaluate(checks)["two_bytes"], 71303168)
+        for invalid in ("", "HOMESTEAD_CIPHERTEXT 0 0", "HOMESTEAD_CIPHERTEXT 1048576 2097152",
+                        "HOMESTEAD_CIPHERTEXT 67108864 67108864", "HOMESTEAD_CIPHERTEXT 67108864 67108865"):
+            with self.assertRaises(RuntimeError):
+                evaluate(checks, invalid)
         for required in ("content_enforcement", "advisor_disabled", "advisor_isolation",
-                         "advisor_floor", "advisor_untrusted", "audit_lock", "policy_rollback"):
+                         "advisor_floor", "advisor_untrusted", "audit_lock", "policy_rollback",
+                         "undo_restore", "restore_preflight", "audit_rotation", "archive_integrity",
+                         "checkpoint_reuse", "retention", "quota_policy", "restore_interruption",
+                         "checkpoint_repair", "repair_source_pin", "checkpoint_gc_integrity"):
             incomplete = {name: value for name, value in checks.items() if name != required}
-            payload = dict(suite="security", passed=True, error=None, checks=incomplete)
             with self.subTest(required=required), self.assertRaises(RuntimeError):
-                host.parse_qa("HOMESTEAD_QA " + json.dumps(payload) + " Power down", 0, "security")
+                evaluate(incomplete)
 
     def test_pilot_qa_requires_bounded_revocation_and_clean_poweroff(self):
         cmd = host.qemu_command(Path("/vm"), "hvf", suite="pilot")
         self.assertEqual(cmd[cmd.index("-nic") + 1], "none")
         self.assertIn("homestead.suite=pilot", cmd[cmd.index("-append") + 1])
+        self.assertTrue({"usb_signed_media", "usb_owner_grant", "usb_replay", "usb_removal",
+                         "resident_limits","resident_reuse","resident_framing","resident_cancel",
+                         "accelerator_denial","virtual_drm_scope",
+                         "llama_protocol","llama_model_pin","llama_server_pin","llama_cancel",
+                         "llama_inference","llama_isolation","llama_cleanup",
+                         "llama_no_fallback", "usb_engine_revoked",
+                         "usb_trust_change"} <= host.QA_CHECKS["pilot"])
         for settings in (dict(sdk=True), dict(cycle=1)):
             with self.assertRaises(ValueError):
                 host.qemu_command(Path("/vm"), "hvf", suite="pilot", **settings)
         payload = dict(suite="pilot", passed=True, error=None, checks=dict.fromkeys(host.QA_CHECKS["pilot"], True))
-        line = "HOMESTEAD_REVOKE_MS 271\nHOMESTEAD_QA " + json.dumps(payload) + "\nPower down"
+        pins = json.loads((ROOT / "build/recipe.json").read_bytes())["pilot_qa"]
+        timing = f"HOMESTEAD_INFERENCE {pins['server_sha256']} {pins['fixture_sha256']} 123 456\n"
+        line = timing + "HOMESTEAD_REVOKE_MS 271\nHOMESTEAD_USB_REVOKE_MS 198\nHOMESTEAD_QA " + json.dumps(payload) + "\nPower down"
         self.assertEqual(host.parse_qa(line, 0, "pilot")["removal_ms"], 271)
+        self.assertEqual(host.parse_qa(line, 0, "pilot")["virtual_usb_ms"],198)
         for bad in (line + line, line.replace("271", "3000"), line.replace("Power down", ""),
+                    line.replace(timing,""),timing+line,line.replace(" 123 456"," 0 456"),
+                    line.replace(pins["server_sha256"], "0"*64),line.replace(pins["fixture_sha256"], "1"*64),
+                    line.replace("198","3000"),line.replace("HOMESTEAD_USB_REVOKE_MS","skipped"),
                     line.replace("pilot_owner", "spurious"), line.replace("true", "1"),
                     line.replace("HOMESTEAD_REVOKE_MS", "unverified")):
             with self.assertRaises(RuntimeError):
                 host.parse_qa(bad, 0, "pilot")
+
+    def test_engine_fixture_is_synthetic_pinned_and_separate_from_core(self):
+        source = ROOT / "native/package/homestead-core/qa_gguf.py"
+        spec = importlib.util.spec_from_file_location("qa_gguf", source)
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        data = model.fixture()
+        self.assertEqual(data[:8], b"GGUF\x03\x00\x00\x00")
+        self.assertEqual(data, model.fixture())
+        self.assertLess(len(data), 128 * 1024)
+        pins = json.loads((ROOT / "build/recipe.json").read_bytes())["pilot_qa"]
+        self.assertEqual(hashlib.sha256(data).hexdigest(), pins["fixture_sha256"])
+        self.assertNotIn(data, host.inputs()[1])
+
+    def test_inference_cache_requires_matching_archive_license_and_source(self):
+        source = ROOT / "native/package/homestead-core/inference.py"
+        spec = importlib.util.spec_from_file_location("inference", source)
+        engine = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(engine)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            name = "llama.cpp-" + engine.TAG
+            archive = root / (engine.TAG + ".tar.gz")
+            notice = b"fixture only"
+            with tarfile.open(archive, "w:gz") as tar:
+                for path, data in [("LICENSE", notice), ("sample", b"data")]:
+                    info = tarfile.TarInfo(f"{name}/{path}")
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            with self.assertRaisesRegex(ValueError, "source digest"):
+                engine.sources(root)
+            self.assertFalse((root / name).exists())
+            # Only the temporary fixture uses test digests. Never build it.
+            with patch.object(engine, "ARCHIVE", engine.digest(archive)):
+                with self.assertRaisesRegex(ValueError, "tree or license"):
+                    engine.sources(root)
+                with patch.object(engine, "LICENSE", hashlib.sha256(notice).hexdigest()):
+                    extracted = engine.sources(root)
+                    self.assertEqual(extracted, root / name)
+                    (extracted / "sample").write_bytes(b"edit")
+                    with self.assertRaisesRegex(ValueError, "Changed inference"):
+                        engine.sources(root)
+                    (extracted / "sample").write_bytes(b"data")
+                    (extracted / "extra").write_bytes(b"unreviewed")
+                    with self.assertRaisesRegex(ValueError, "tree or license"):
+                        engine.sources(root)
+
+    def test_usb_fixture_never_maps_host_devices(self):
+        usb = load("virtual_usb")
+        base = host.qemu_command(Path("/vm"),"hvf",suite="pilot")
+        args = usb.attach(base,Path("/vm/qa"),7,"pins")
+        self.assertIn("file=fat:/vm/qa,format=raw,if=none,id=qa-media,readonly=on",args)
+        self.assertIn("socket,id=qa-qmp,fd=7",args)
+        self.assertTrue(all("usb-host" not in item and "/dev/disk" not in item for item in args))
+        for blocked in (host.qemu_command(Path("/vm"),"hvf"), ["user" if a=="none" else a for a in base]):
+            with self.assertRaises(ValueError):
+                usb.attach(blocked,Path("/vm/qa"),7,"pins")
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        except ImportError:
+            self.skipTest("Host-only signature verification")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            signer,digest = [part.split("=",1)[1] for part in usb.fixture(root).split()]
+            self.assertEqual({p.name for p in root.iterdir()}, {"COVENANT.MAN","COVENANT.SIG"})
+            data = (root/"COVENANT.MAN").read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(),digest)
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(signer)).verify((root/"COVENANT.SIG").read_bytes(),data)
 
     def test_sdk_media_is_read_only_and_requires_guest_rebuild(self):
         cmd = host.qemu_command(Path("/vm"), "hvf", sdk=True)
@@ -177,6 +268,25 @@ class WorkflowTests(unittest.TestCase):
                                          (report + report, 0, phase), (report[:-10], 0, phase)]:
                 with self.assertRaises(RuntimeError):
                     host.parse_cycle(invalid, code, wrong)
+
+    def test_core_recovery_requires_state_after_real_guest_restarts(self):
+        for index, expected in enumerate(("sealed", "reopened_interrupted", "repaired_damaged_restored"), 1):
+            fields = dict(phase=str(index), passed=True, error=None)
+            def report(**extra):
+                return "HOMESTEAD_CYCLE " + json.dumps({**fields,**extra}) + "\nPower down"
+            with self.assertRaises(RuntimeError):
+                host.parse_cycle(report(), 0, index, encrypted=True)
+            cmd = host.qemu_command(Path("/vm"), "hvf", cycle=index, encrypted=True)
+            self.assertIn("homestead.encrypted-cycle=1", cmd[cmd.index("-append")+1])
+            self.assertEqual(host.parse_cycle(report(workspace=expected),0,index,True)["workspace"], expected)
+            for wrong in (True, "unknown", None, "rejected_damaged_restored"):
+                with self.assertRaises(RuntimeError):
+                    host.parse_cycle(report(workspace=wrong),0,index,True)
+        with self.assertRaises(ValueError):
+            host.qemu_command(Path("/vm"), "hvf", encrypted=True)
+        with self.assertRaisesRegex(RuntimeError, "checkpoint_failed.*cycle_marker"):
+            host.parse_cycle("CORE_ERROR checkpoint_failed\n" + report(
+                passed=False,error="cycle_marker"),0,3,True)
 
     def test_guest_errors_keep_every_diagnostic_code_without_raw_serial_data(self):
         codes = ["audit_chain", "invalid_signature", "permission", "provider", "incomplete", "quota"]
@@ -243,7 +353,9 @@ class WorkflowTests(unittest.TestCase):
                 script.unlink()
                 for name in ("homestead-qa-provider", "homestead-local", "provider.token",
                              "provider.crt", "covenant.pub", "pilot.json", "homestead-security-local",
-                             "advisor.json"):
+                             "advisor.json", "storage.json","covenant-media.pub","covenant-owner.pub",
+                             "COVENANT.MAN", "COVENANT.SIG", "homestead-resident",
+                             "homestead-llama-server", "homestead-models", "homestead-model.gguf"):
                     item = app.with_name(name)
                     item.touch()
                     with self.assertRaises(ValueError):
@@ -276,6 +388,7 @@ class WorkflowTests(unittest.TestCase):
                         row.update(checks=dict.fromkeys(host.MINIMAL_CHECKS, True), validated_inventories=3)
                     elif suite == "cycle":
                         row.update(phase=str(n), error=None)
+                        row["workspace"] = ("sealed","reopened_interrupted","repaired_damaged_restored")[n-1]
                     else:
                         row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
                                    idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)

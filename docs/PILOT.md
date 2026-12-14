@@ -1,17 +1,19 @@
 # Pilot and Covenant
 
-The image contains the owner CLI, an enforcement service and two unprivileged
-workers. There is no default grant, configured provider, local model, private
-device key or always-running Pilot. The only simulated Covenant and model used
-in acceptance live in the injected test executable. They have no USB paths.
+The image contains the owner CLI, an enforcement service and separate
+unprivileged model and tool workers. It ships without a default grant,
+configured provider, local model, private device key or always-running
+Pilot. The [acceptance harness](BUILD.md) adds its own test adapters,
+model and virtual devices only to disposable copies.
 
 ## Owner contract
 
 [Schema 1](../schemas/pilot-v1.json) describes policy, task and action objects.
 The owner supplies a mode 0600 root-owned `/etc/homestead/pilot.json`. The
 directory must be root-owned and protected from other writers. The owner
-pins a separate raw 32-byte Ed25519 public key at
-`/etc/homestead/covenant.pub`. Component signatures confer no Pilot grant.
+pins two independent raw 32-byte Ed25519 public keys in that directory.
+The issuer uses `covenant-media.pub` and the owner uses `covenant-owner.pub`.
+Component signatures confer no Pilot grant.
 
 A local policy can take this shape. The placeholder digest needs the SHA-256
 of the approved runner, which is a regular root-owned, non-writable-by-others
@@ -20,6 +22,10 @@ ELF at `/usr/libexec/homestead-local`.
 ```json
 {
   "schema": 1,
+  "covenant": {
+    "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "minimum_generation": 1
+  },
   "adapter": {
     "kind": "local",
     "model": "local-engineering",
@@ -49,6 +55,11 @@ model output as a program, environment, pathname or permission. Each
 - `tasks` lists task IDs and states. `status ID` includes private task
   details, the latest observation and the exact pending action. Inspect
   these details locally before deciding. They can include project data.
+- `grant ID` reads a detached 64-byte owner signature on stdin while
+  the task is `awaiting_grant`. See the exact signed bytes below.
+- `devices` returns available render minors and local fingerprints.
+  `limits` resolves the protected resource policy against current hardware.
+  Task status includes the limits selected when the grant was established.
 - `approve ID DIGEST` and `deny ID DIGEST` act on a single pending request.
   Its fingerprint binds the session, step and canonical typed arguments.
   Another request, a new session or a repeated decision cannot reuse it.
@@ -82,6 +93,42 @@ The adapter hashes and executes the same open runner file. The runner is
 responsible for binding the requested model name to its own model resources.
 Homestead does not inspect or certify model weights.
 
+### Task-scoped resident inference
+
+The `resident` adapter pins `/usr/libexec/homestead-resident` and uses
+one newline-delimited request and response per turn. A single isolated
+process serves one authorized task. No model process or conversation
+state is shared between delegations. Oversized, malformed and extra
+response frames are rejected.
+
+For `llama_cpp`, the owner selects a short model alias, the SHA-256 of
+`/usr/libexec/homestead-llama-server` in `runner_sha256`, a separate
+`model_sha256` and `gpu_layers` (zero for CPU). The model is a root-owned
+regular file under the private `/var/lib/homestead-models` directory,
+named `<model_sha256>.gguf`. Only the selected file is bound read-only,
+readable by the dynamic worker. The store remains inaccessible. The
+worker rechecks the bound file and executes the hashed server descriptor.
+A private IPv4 loopback serves health and non-streaming chat requests.
+No external URL, proxy, API credential, UI, shell or server-defined tool
+is needed. The broker independently validates and authorizes every action.
+See the [qualified CPU build and limitations](knowledge/phase4-sources.md).
+
+The optional `resources` policy sets `cpu_percent`, `memory_mib`,
+`reserve_mib`, `tasks` and `runtime_seconds`. Defaults are 50%, 1024 MiB,
+512 MiB, 32 tasks and 90 seconds. Effective CPU and memory account for
+available parallelism, current memory and enclosing cgroup limits. The
+worker checks applied CPU, memory, zero swap and process limits. A request
+that cannot preserve the memory reserve at admission fails. Availability
+can change later. The model cannot raise its limits.
+
+Render access requires a resident adapter, an explicit owner-selected
+`resources.render` pair of minor and fingerprint, and task consent through
+`allow_accelerator`. Only that node is exposed. The fingerprint covers its
+kernel path, driver and modalias. The broker rechecks it while running.
+Positive llama.cpp offload also requires exactly one visible Vulkan backend
+and a matching open render device in the server. The qualified CPU build
+cannot offload. A device descriptor does not establish GPU computation.
+
 The optional `api` adapter replaces the runner pin with a fixed HTTPS
 `endpoint` for a Chat Completions-compatible provider. The task must also
 set `allow_api` to true. This authorizes sending its goal and delegated tool
@@ -112,9 +159,44 @@ flat 16 KiB text, CSV and JSON documents in a single named project.
 an exact digest and refuses replacement. The inventory tool returns a
 small projection. The capabilities tool reads the actual verified registry.
 
-## Grant lifetime and evidence
+## Removable Covenant and grant lifetime
 
-The owner-controlled simulator endpoint is a filesystem Unix socket at
+The [transport](../native/package/homestead-core/src/src/authority/media.rs)
+expects an independently mounted VFAT or exFAT root at
+`/run/homestead-covenant/media`. Its parent and mount must be private to
+root. Both the filesystem and mount must be read-only, with `nosuid`,
+`nodev` and `noexec` on the mount. The kernel block device must have a
+USB mass-storage or UAS ancestor. The broker checks mount identity,
+device number, disk sequence and source of both files. It never searches,
+formats, enrolls or writes media.
+
+The only inputs are bounded public `COVENANT.MAN` bytes and detached
+Ed25519 `COVENANT.SIG`. The [schema](../schemas/pilot-v1.json) requires
+the media domain, a positive generation and an identity digest. The
+issuer signature covers the exact file bytes. The protected policy pins
+their SHA-256 and a generation floor. Replace both example digests before
+use. A copied manifest cannot authenticate the owner.
+
+After verification the broker generates a fresh nonce, session and
+boot-clock deadline. The [owner challenge schema](../schemas/pilot-v1.json#/$defs/owner_challenge)
+describes the decoded object. Validation checks its shape only. The
+owner's independent signer must review the task and policy, check the
+bindings and sign the **decoded UTF-8 bytes** of the `grant_request`
+string from `status ID`, without a newline or JSON reserialization. Its
+domain is `homestead.covenant.owner.v1`. It includes the task ID, task
+and policy hashes, issuer-signed manifest hash and generation, owner key
+hash, session, nonce and deadline. The task hash covers the serialized
+task ID, delegation, prior evidence and observation. The broker verifies
+the signature again in the live session. No private key passes to Pilot or
+resides on the disk. A new session, including resume, requires a new grant.
+Media removal, changed trust, expiry or cancellation stops the task.
+
+### Virtual test transport
+
+Only the offline QA command line permits the separate simulator path
+when a policy omits `covenant`. A configured media grant never falls
+back to the simulator. Its test pin is `/etc/homestead/covenant.pub`
+and the endpoint is a filesystem Unix socket at
 `/run/homestead-covenant/device.sock` in a private root-owned directory.
 The broker checks Linux peer credentials. Each proof signs exact, compact
 JSON bytes excluding the newline, under the domain
@@ -133,13 +215,17 @@ worker also has [BindsTo and After](https://www.freedesktop.org/software/systemd
 on the broker service so losing the controller stops the worker. Stopping a
 local client cannot recall data or cancel a remote provider's computation.
 
+## Persistent evidence
+
 Private state lives under `/srv/homestead/.control/pilot` on the encrypted
 workspace. The broker acquires a shared lock and checks the active device
 and control records. An absent volume or an unfinished quota operation
 blocks access. Locking, recovery and quota edits require exclusive access.
 The bounded audit
 stream commits each event to its predecessor and stores a separate durable
-head. It records hashes, event types, sequence numbers and times. A full,
+index. It records hashes, event types, sequence numbers and times. Rotation
+seals segments at 512 KiB, retains four and advances the verified floor.
+The latest 128 events still inform security assessment across rotation. A full,
 inconsistent or unavailable journal blocks further work. Local integrity
 does not protect against a privileged rewrite of both stream and head.
 No external witness or hardware attestation is assumed.

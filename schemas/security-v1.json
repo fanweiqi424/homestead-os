@@ -3,11 +3,22 @@
   "$id": "urn:homestead:security:v1",
   "oneOf": [
     {"$ref":"#/$defs/allocation"}, {"$ref":"#/$defs/resize"}, {"$ref":"#/$defs/content"},
+    {"$ref":"#/$defs/storage"},
     {"$ref":"#/$defs/adapter"}, {"$ref":"#/$defs/advice"}, {"$ref":"#/$defs/assessment"}
   ],
   "$defs": {
     "digest": {"type":"string","pattern":"^[0-9a-f]{64}$","maxLength":64},
     "mib": {"type":"integer","minimum":1,"maximum":1048576},
+    "storage": {
+      "type":"object","additionalProperties":false,
+      "required":["schema","reserve_mib","max_volume_mib","checkpoint_mib","checkpoints","retained"],
+      "properties":{"schema":{"const":1},
+        "reserve_mib":{"type":"integer","minimum":512,"maximum":1048576},
+        "max_volume_mib":{"type":"integer","minimum":160,"maximum":65536},
+        "checkpoint_mib":{"type":"integer","minimum":16,"maximum":65536},
+        "checkpoints":{"type":"integer","minimum":1,"maximum":32},
+        "retained":{"type":"integer","minimum":1,"maximum":8}}
+    },
     "level": {"enum":["normal","review","alert"]},
     "allocation": {
       "type":"object","additionalProperties":false,

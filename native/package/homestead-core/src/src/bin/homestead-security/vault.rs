@@ -2,6 +2,7 @@
 //! No CLI accepts a physical device, mount target or mapper pathname.
 use super::{command, quota, ROOT, WORK};
 use homestead_core::{crypto, fail, private, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
@@ -14,6 +15,51 @@ const CRYPT: &str = "/usr/sbin/cryptsetup";
 const DEVICE: &str = "/dev/mapper/hs-workspace";
 const NAME: &str = "hs-workspace";
 const MIB: u64 = 1024 * 1024;
+
+#[path = "checkpoints.rs"]
+mod checkpoints;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    schema: u8,
+    reserve_mib: u64,
+    max_volume_mib: u64,
+    checkpoint_mib: u64,
+    checkpoints: usize,
+    retained: usize,
+}
+impl Settings {
+    fn load() -> Result<Self> {
+        let path = Path::new("/etc/homestead/storage.json");
+        private::directory(path.parent().ok_or("policy_path")?, 0, false)?;
+        if !path.try_exists()? && !path.is_symlink() {
+            return Ok(Self {
+                schema: 1,
+                reserve_mib: 512,
+                max_volume_mib: 2048,
+                checkpoint_mib: 1024,
+                checkpoints: 4,
+                retained: 2,
+            });
+        }
+        let policy: Self = serde_json::from_slice(&private::read(path, 4096)?)?;
+        policy.validate()?;
+        Ok(policy)
+    }
+    fn validate(&self) -> Result<()> {
+        if self.schema != 1
+            || !(512..=1_048_576).contains(&self.reserve_mib)
+            || !(160..=65536).contains(&self.max_volume_mib)
+            || !(16..=65536).contains(&self.checkpoint_mib)
+            || !(1..=32).contains(&self.checkpoints)
+            || !(1..=8).contains(&self.retained)
+        {
+            return fail("storage_policy");
+        }
+        Ok(())
+    }
+}
 
 struct Secret {
     bytes: Box<[u8; 1025]>,
@@ -74,16 +120,23 @@ fn path(p: &Path) -> Result<&str> {
     p.to_str().ok_or_else(|| "invalid_path".into())
 }
 
-fn new_file(p: &Path, size: u64) -> Result<File> {
+fn ensure_space(size: u64, reserve: u64) -> Result<()> {
     use std::os::fd::AsRawFd;
     let parent = File::open(ROOT)?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    if size > 2048 * MIB
+    if size > 65536 * MIB
         || unsafe { libc::fstatvfs(parent.as_raw_fd(), &mut st) } != 0
-        || st.f_bavail.saturating_mul(st.f_frsize) < size + 512 * MIB
+        || st.f_bavail.saturating_mul(st.f_frsize) < size + reserve * MIB
+        || st.f_favail < 128
     {
         return fail("workspace_space");
     }
+    Ok(())
+}
+
+fn new_file(p: &Path, size: u64) -> Result<File> {
+    use std::os::fd::AsRawFd;
+    ensure_space(size, Settings::load()?.reserve_mib)?;
     let f = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -98,7 +151,7 @@ fn new_file(p: &Path, size: u64) -> Result<File> {
 
 fn metadata(p: &Path) -> Result<()> {
     let m = private::regular(p, 0, true)?.metadata()?;
-    if !(160 * MIB..=2048 * MIB).contains(&m.len()) {
+    if !(160 * MIB..=65536 * MIB).contains(&m.len()) || m.len() % MIB != 0 {
         return fail("volume_size");
     }
     let data = command(CRYPT, &["luksDump", "--dump-json-metadata", path(p)?], None)
@@ -148,7 +201,7 @@ pub(super) fn id(flag: &str, who: &str) -> Result<u32> {
     Ok(n)
 }
 
-fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()> {
+fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>, root: &Path) -> Result<()> {
     unmounted()?;
     metadata(p)?;
     command(
@@ -191,20 +244,20 @@ fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()>
                 "-o",
                 "nosuid,nodev,noexec,usrquota,prjquota",
                 DEVICE,
-                WORK,
+                path(root)?,
             ],
             None,
         )
         .map_err(|_| "workspace_mount")?;
         attached = true;
-        let root = Path::new(WORK);
+        let layout = [
+            ("human", "hshuman", "hshuman", 0o700),
+            (".pilot", "hsworkspace", "hsworkspace", 0o700),
+            ("exchange", "hsworkspace", "hshuman", 0o2750),
+        ];
         if let Some(allocation) = init {
             private::mkdir(&root.join(".control"))?;
-            for (name, user, group, mode) in [
-                ("human", "hshuman", "hshuman", 0o700),
-                (".pilot", "hsworkspace", "hsworkspace", 0o700),
-                ("exchange", "hsworkspace", "hshuman", 0o2750),
-            ] {
+            for (name, user, group, mode) in layout {
                 let folder = root.join(name);
                 fs::create_dir(&folder)?;
                 chown(&folder, Some(id("-u", user)?), Some(id("-g", group)?))?;
@@ -213,13 +266,23 @@ fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()>
             quota::initialize(root, allocation)?;
         }
         private::directory(&root.join(".control"), 0, true)?;
+        for (name, user, group, mode) in layout {
+            let m = fs::symlink_metadata(root.join(name))?;
+            if !m.is_dir()
+                || m.uid() != id("-u", user)?
+                || m.gid() != id("-g", group)?
+                || m.mode() & 0o7777 != mode
+            {
+                return fail("workspace_permissions");
+            }
+        }
         quota::reconcile(root)?;
         File::open(root)?.sync_all()?;
         Ok(())
     })();
     if result.is_err() {
         if attached {
-            command("/usr/bin/umount", &[WORK], None).map_err(|_| "cleanup_mount")?;
+            command("/usr/bin/umount", &[path(root)?], None).map_err(|_| "cleanup_mount")?;
         }
         command(CRYPT, &["close", NAME], None).map_err(|_| "cleanup_mapper")?;
     }
@@ -227,7 +290,10 @@ fn mount(p: &Path, key: &Secret, init: Option<&quota::Allocation>) -> Result<()>
 }
 
 pub(super) fn provision(size: u64, limits: &quota::Allocation) -> Result<Value> {
-    if !(160..=2048).contains(&size) || home().try_exists()? || home().is_symlink() {
+    if !(160..=Settings::load()?.max_volume_mib).contains(&size)
+        || home().try_exists()?
+        || home().is_symlink()
+    {
         return fail("new_volume_required");
     }
     unmounted()?;
@@ -270,7 +336,7 @@ pub(super) fn provision(size: u64, limits: &quota::Allocation) -> Result<Value> 
             Some(secret.data()),
         )
         .map_err(|_| "luks_format")?;
-        mount(&pending, &secret, Some(limits))?;
+        mount(&pending, &secret, Some(limits), Path::new(WORK))?;
         fs::rename(&pending, home())?;
         File::open(ROOT)?.sync_all()?;
         Ok(())
@@ -283,21 +349,29 @@ pub(super) fn provision(size: u64, limits: &quota::Allocation) -> Result<Value> 
 }
 
 pub(super) fn unlock() -> Result<Value> {
-    mount(&home(), &Secret::receive()?, None)?;
+    mount(&home(), &Secret::receive()?, None, Path::new(WORK))?;
     status()
 }
 
 pub(super) fn close() -> Result<Value> {
-    active()?;
-    command("/usr/bin/umount", &[WORK], None).map_err(|_| "workspace_in_use")?;
-    command(CRYPT, &["close", NAME], None).map_err(|_| "workspace_close")?;
-    unmounted()?;
+    detach(Path::new(WORK))?;
     Ok(json!({"locked":true}))
 }
 
+fn detach(root: &Path) -> Result<()> {
+    active_at(root)?;
+    command("/usr/bin/umount", &[path(root)?], None).map_err(|_| "workspace_in_use")?;
+    command(CRYPT, &["close", NAME], None).map_err(|_| "workspace_close")?;
+    unmounted()
+}
+
 pub(super) fn active() -> Result<()> {
+    active_at(Path::new(WORK))
+}
+
+fn active_at(root: &Path) -> Result<()> {
     let mapping = fs::metadata(DEVICE).map_err(|_| "workspace_locked")?;
-    if !mapping.file_type().is_block_device() || mapping.rdev() != fs::metadata(WORK)?.dev() {
+    if !mapping.file_type().is_block_device() || mapping.rdev() != fs::metadata(root)?.dev() {
         return fail("workspace_locked");
     }
     Ok(())
@@ -306,6 +380,8 @@ pub(super) fn active() -> Result<()> {
 pub(super) fn status() -> Result<Value> {
     metadata(&home())?;
     let mut report = json!({"type":"luks2","cipher":"aes-xts-plain64","key_bits":512,"kdf":"argon2id","locked":true});
+    report["storage"] = serde_json::to_value(Settings::load()?)?;
+    report["restore_pending"] = json!(pending()?);
     if Path::new(DEVICE).try_exists()? {
         active()?;
         report["locked"] = json!(false);
@@ -336,62 +412,238 @@ fn copy_image(source: &Path, dest: &Path) -> Result<String> {
 }
 
 pub(super) fn checkpoint() -> Result<Value> {
-    unmounted()?;
-    metadata(&home())?;
-    let dir = Path::new(ROOT).join("checkpoints");
-    private::mkdir(&dir)?;
-    if fs::read_dir(&dir)?.take(4).count() >= 4 {
-        return fail("checkpoint_capacity");
-    }
-    let stage = dir.join(format!(".new-{}", private::random()?));
-    let id = copy_image(&home(), &stage)?;
-    let dst = dir.join(&id);
-    if dst.try_exists()? {
-        fs::remove_file(stage)?;
-        if crypto::hash_copy(private::regular(&dst, 0, true)?, io::sink())?.0 != id {
-            return fail("checkpoint_damaged");
-        }
-    } else {
-        fs::rename(stage, dst)?;
-    }
-    File::open(dir)?.sync_all()?;
-    Ok(json!({"checkpoint":id}))
+    checkpoints::create(None)
 }
-
-pub(super) fn restore(id: &str) -> Result<Value> {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    unmounted()?;
+pub(super) fn repair(id: &str, retained: Option<&str>) -> Result<Value> {
     if !private::digest(id) {
         return fail("invalid_checkpoint");
     }
-    let dir = Path::new(ROOT).join("checkpoints");
-    private::directory(&dir, 0, true)?;
-    let src = dir.join(id);
-    let key = Secret::receive()?;
-    if crypto::hash_copy(private::regular(&src, 0, true)?, io::sink())?.0 != id {
-        return fail("checkpoint_damaged");
+    checkpoints::create(Some((id, retained)))
+}
+pub(super) fn history() -> Result<Value> {
+    checkpoints::inspect()
+}
+pub(super) fn collect() -> Result<Value> {
+    checkpoints::garbage_collect()
+}
+
+fn retained_path(name: &str) -> Result<PathBuf> {
+    if !name
+        .strip_prefix("prior-")
+        .and_then(|s| s.strip_suffix(".luks"))
+        .is_some_and(private::digest)
+    {
+        return fail("invalid_retained");
     }
-    metadata(&src)?;
-    command(
-        CRYPT,
-        &[
-            "open",
-            "--type",
-            "luks2",
-            "--test-passphrase",
-            "--key-file",
-            "-",
-            path(&src)?,
-        ],
-        Some(key.data()),
-    )
-    .map_err(|_| "checkpoint_authentication")?;
-    let previous = Path::new(ROOT).join(format!("prior-{}.luks", private::random()?));
-    if copy_image(&src, &previous)? != id {
-        return fail("checkpoint_damaged");
+    Ok(Path::new(ROOT).join(name))
+}
+
+fn check_journals(base: &Path) -> Result<()> {
+    if !base.try_exists()? && !base.is_symlink() {
+        return Ok(());
     }
-    let retained = if home().try_exists()? {
-        private::regular(&home(), 0, true)?;
+    private::directory(base, 0, true)?;
+    for name in ["audit", "owner-audit"] {
+        let dir = base.join(name);
+        if dir.try_exists()? || dir.is_symlink() {
+            private::directory(&dir, 0, true)?;
+            private::regular(&dir.join("head"), 0, true)?;
+            homestead_core::audit::Journal::open(&dir)?;
+        }
+    }
+    Ok(())
+}
+
+// Only mount the verified copy. Neither the checkpoint nor the owner's
+// current workspace is modified while testing the candidate filesystem.
+fn preflight(candidate: &Path, key: &Secret) -> Result<()> {
+    let dir = Path::new(ROOT).join(format!(".trial-{}", private::random()?));
+    fs::create_dir(&dir)?;
+    let result = match mount(candidate, key, None, &dir) {
+        Ok(()) => {
+            let verified = check_journals(&dir.join(".control/pilot"));
+            detach(&dir)?;
+            verified.map_err(|_| "checkpoint_preflight".into())
+        }
+        Err(e) if e.to_string() == "unlock_failed" => fail("checkpoint_authentication"),
+        Err(e) if matches!(e.to_string().as_str(), "cleanup_mapper" | "cleanup_mount") => Err(e),
+        Err(_) => fail("checkpoint_preflight"),
+    };
+    if unmounted().is_ok() {
+        fs::remove_dir(&dir)?;
+    }
+    result
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Restore {
+    schema: u8,
+    name: String,
+    checkpoint: String,
+    before: Option<String>,
+    ready: Option<String>,
+}
+fn intent() -> PathBuf {
+    Path::new(ROOT).join("restore.json")
+}
+fn trial_image() -> PathBuf {
+    Path::new(ROOT).join(".restore.luks")
+}
+fn active_digest() -> Result<Option<String>> {
+    if !home().try_exists()? && !home().is_symlink() {
+        return Ok(None);
+    }
+    Ok(Some(
+        crypto::hash_copy(private::regular(&home(), 0, true)?, io::sink())?.0,
+    ))
+}
+pub(super) fn pending() -> Result<bool> {
+    Ok(intent().try_exists()? || intent().is_symlink())
+}
+fn finish() -> Result<()> {
+    fs::remove_file(intent())?;
+    File::open(ROOT)?.sync_all()?;
+    Ok(())
+}
+impl Restore {
+    fn save(&self) -> Result<()> {
+        private::atomic(&intent(), &serde_json::to_vec(self)?)
+    }
+    fn report(&self) -> Value {
+        json!({"restored":self.checkpoint,"retained":self.before.as_ref().map(|_| &self.name),
+            "retained_sha256":self.before,"locked":true})
+    }
+    fn stage(id: &str, source: Option<&str>, key: &Secret) -> Result<Self> {
+        unmounted()?;
+        if pending()? {
+            return fail("restore_pending");
+        }
+        if !private::digest(id) {
+            return fail("invalid_checkpoint");
+        }
+        if let Some(name) = source {
+            retained_path(name)?;
+        }
+        let mut tx = Self {
+            schema: 1,
+            name: format!("prior-{}.luks", private::random()?),
+            checkpoint: id.to_owned(),
+            before: active_digest()?,
+            ready: None,
+        };
+        let previous = trial_image();
+        for p in [&previous, &retained_path(&tx.name)?] {
+            if p.try_exists()? || p.is_symlink() {
+                return fail("restore_collision");
+            }
+        }
+        tx.save()?;
+        let trial = (|| -> Result<()> {
+            checkpoints::materialize(id, source, &previous)?;
+            preflight(&previous, key)?;
+            unmounted()?;
+            // Mounting the disposable copy changes ext4 metadata. Bind the
+            // exchange to its post-check digest, not the archived source.
+            let f = private::regular(&previous, 0, true)?;
+            f.sync_all()?;
+            tx.ready = Some(crypto::hash_copy(f, io::sink())?.0);
+            tx.save()
+        })();
+        if let Err(e) = trial {
+            if unmounted().is_ok() {
+                tx.abort()?;
+            }
+            return Err(e);
+        }
+        Ok(tx)
+    }
+    fn abort(&self) -> Result<()> {
+        let staged = trial_image();
+        if staged.try_exists()? || staged.is_symlink() {
+            private::regular(&staged, 0, true)?;
+            fs::remove_file(staged)?;
+            File::open(ROOT)?.sync_all()?;
+        }
+        finish()
+    }
+}
+
+// The only commit point is a single filesystem rename. Never resume an
+// uncommitted restore automatically or make a new grant on recovery.
+pub(super) fn recover() -> Result<Value> {
+    unmounted()?;
+    if !pending()? {
+        return Ok(json!({"recovery":"idle","locked":true}));
+    }
+    let tx: Restore = serde_json::from_slice(&private::read(&intent(), 2048)?)?;
+    let retained = retained_path(&tx.name)?;
+    let staged = trial_image();
+    if tx.schema != 1
+        || !private::digest(&tx.checkpoint)
+        || [&tx.before, &tx.ready]
+            .into_iter()
+            .flatten()
+            .any(|s| !private::digest(s))
+    {
+        return fail("restore_record");
+    }
+    let current = active_digest()?;
+    if tx.ready.is_some() && current == tx.ready {
+        if let Some(old) = &tx.before {
+            let exists = retained.try_exists()? || retained.is_symlink();
+            if exists && (staged.try_exists()? || staged.is_symlink()) {
+                return fail("restore_ambiguous");
+            }
+            let source = if exists { &retained } else { &staged };
+            if crypto::hash_copy(private::regular(source, 0, true)?, io::sink())?.0 != *old {
+                return fail("restore_ambiguous");
+            }
+            if !exists {
+                fs::rename(&staged, &retained)?;
+                File::open(ROOT)?.sync_all()?;
+            }
+        } else if staged.try_exists()? || staged.is_symlink() {
+            return fail("restore_ambiguous");
+        }
+        let mut report = tx.report();
+        report["recovery"] = json!("committed");
+        finish()?;
+        return Ok(report);
+    }
+    if current != tx.before {
+        return fail("restore_ambiguous");
+    }
+    if let Some(expected) = &tx.ready {
+        if staged.try_exists()?
+            && crypto::hash_copy(private::regular(&staged, 0, true)?, io::sink())?.0 != *expected
+        {
+            return fail("restore_ambiguous");
+        }
+    }
+    tx.abort()?;
+    Ok(json!({"recovery":"cancelled","locked":true}))
+}
+
+pub(super) fn restore(id: &str, retained_source: Option<&str>) -> Result<Value> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let tx = Restore::stage(id, retained_source, &Secret::receive()?)?;
+    let previous = trial_image();
+    if tx.before.is_some() {
+        let count = fs::read_dir(ROOT)?.try_fold(0_usize, |n, item| -> Result<usize> {
+            let entry = item?;
+            let file = entry.file_name();
+            if let Some(name) = file.to_str().filter(|v| v.starts_with("prior-")) {
+                retained_path(name)?;
+                Ok(n + 1)
+            } else {
+                Ok(n)
+            }
+        })?;
+        if count >= Settings::load()?.retained {
+            tx.abort()?;
+            return fail("retained_capacity");
+        }
         let a = CString::new(previous.as_os_str().as_bytes())?;
         let b = CString::new(home().as_os_str().as_bytes())?;
         if unsafe {
@@ -406,17 +658,50 @@ pub(super) fn restore(id: &str) -> Result<Value> {
         {
             return fail("checkpoint_exchange");
         }
-        Some(
-            previous
-                .file_name()
-                .ok_or("previous")?
-                .to_string_lossy()
-                .into_owned(),
-        )
+        File::open(ROOT)?.sync_all()?;
+        fs::rename(&previous, retained_path(&tx.name)?)?;
     } else {
+        if home().try_exists()? || home().is_symlink() {
+            return fail("restore_ambiguous");
+        }
         fs::rename(&previous, home())?;
-        None
-    };
+    }
     File::open(ROOT)?.sync_all()?;
-    Ok(json!({"restored":id,"retained":retained,"locked":true}))
+    finish()?;
+    Ok(tx.report())
+}
+
+pub(super) fn retire(id: &str, retained: Option<&str>, keep: &str) -> Result<Value> {
+    if id == keep || !private::digest(id) {
+        return fail("retain_distinct_checkpoint");
+    }
+    if let Some(name) = retained {
+        retained_path(name)?;
+    }
+    let tx = Restore::stage(keep, None, &Secret::receive()?)?;
+    tx.abort()?;
+    checkpoints::prune(id, retained, keep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn retained_sources_have_exclusive_store_names() {
+        let token = "a".repeat(64);
+        let name = format!("prior-{token}.luks");
+        assert_eq!(retained_path(&name).unwrap(), Path::new(ROOT).join(&name));
+        for other in [
+            "volume.luks",
+            "/dev/vda",
+            "../prior-1.luks",
+            "prior-.luks",
+            &token,
+            &format!("../{name}"),
+            &format!("prior-{}.luks", token.to_uppercase()),
+            &format!("{name}/x"),
+        ] {
+            assert!(retained_path(other).is_err());
+        }
+    }
 }

@@ -104,6 +104,12 @@ fn execute(base: &Path, request: Invocation, rules: &Rules) -> Result<Value> {
 
 fn run() -> Result<Value> {
     authority::sandbox_user()?;
+    if homestead_core::resources::Plan::enforced()?
+        .render
+        .is_some()
+    {
+        return fail("accelerator_scope");
+    }
     let base = Path::new("/srv/homestead");
     private::directory(base, 0, false)?;
     let request: Request = serde_json::from_slice(&private::stdin(131072)?)?;

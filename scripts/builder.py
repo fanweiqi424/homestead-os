@@ -45,12 +45,15 @@ def validate_minimal(target):
                 "homestead-check", "homestead-qa-provider", "homestead-local", "homestead-fixture",
                 "homestead-smoke.service", "homestead-smoke.timer", "postgresql.service",
                 "provider.token", "provider.crt", "covenant.pub", "pilot.json",
-                "homestead-security-local", "advisor.json",
+                "homestead-security-local", "advisor.json", "storage.json", "covenant-media.pub",
+                "covenant-owner.pub", "covenant.sig", "covenant.man", "homestead-resident",
+                "homestead-llama-server", "homestead-models", "homestead-model.gguf",
                 "smartd", "smartd.service", "lvm2-monitor.service", "lvm-devices-import.path"}
     elfs = 0
     for path in target.rglob("*"):
         name = path.name.lower()
-        if (name in unwanted or name.endswith((".py", ".pyc", ".pyo"))
+        if (name in unwanted or name.endswith((".py", ".pyc", ".pyo", ".gguf"))
+                or name in {"qa-llama-server", "llama-server"}
                 or name.startswith(("libpython", "python3", "python2", "pypy")) or name in {"python", "pip", "pip3", "__pycache__"}):
             raise ValueError("Unexpected interpreter, QA or engineering file in Core")
         if path.is_symlink():
@@ -211,7 +214,7 @@ def release_image(state, run_id, revision):
         raise ValueError("Unknown disposable image")
     # Only this workflow's named disposable files, never a build or recovery image.
     names = ("rootfs.ext2", "bzImage", "native-sdk.ext2", "verity.raw", "initramfs.gz",
-             "guest.rs", "benchmark", "homestead-smoke.service",
+             "guest.rs", "benchmark", "fixture.gguf", "homestead-smoke.service",
              "homestead-smoke.timer", "debugfs.commands", "prepare.log", "revision")
     if any(p.name not in names or p.is_symlink() or not p.is_file() for p in run.iterdir()):
         raise ValueError("Unexpected files in disposable run")
@@ -222,7 +225,7 @@ def release_image(state, run_id, revision):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "release-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "pilot-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
     parser.add_argument("--profile", choices=("core", "engineering"), default="core")
     parser.add_argument("--revision")
@@ -305,6 +308,20 @@ def main():
         trust_dir = state / "trust"
         sys.path.insert(0, str(stage / "native/package/homestead-core"))
         sys.dont_write_bytecode = True
+        if args.action in {"inference", "pilot-image"}:
+            if not minimal:
+                raise ValueError("Inference qualification requires the Core toolchain")
+            import inference
+            if args.action == "inference":
+                print(json.dumps(inference.build_server(state / "inference", source / "output/host",
+                                                        recipe, run_logged)))
+                return
+            import qa_gguf
+            server, info = inference.verify(state / "inference", source / "output/host")
+            vector = qa_gguf.fixture()
+            if recipe["pilot_qa"] != dict(engine=info["tag"], server_sha256=info["sha256"],
+                                          fixture_sha256=hashlib.sha256(vector).hexdigest()):
+                raise ValueError("Review and pin the exact server and GGUF before Pilot QA")
         if args.action.startswith("trust") or args.action == "build":
             import trust
             if args.action == "trust-init":
@@ -395,6 +412,14 @@ def main():
             result["release"] = release
             result["footprint"] = footprint(images / "rootfs.ext2")
             if minimal:
+                kernel = source / "output/build" / ("linux-" + configured["BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE"].strip('"'))
+                options = set((kernel / ".config").read_text().splitlines())
+                required = ("USB_STORAGE", "USB_UAS", "USB_XHCI_PCI", "BLK_DEV_SD", "VFAT_FS", "EXFAT_FS",
+                            "NLS_CODEPAGE_437", "NLS_ISO8859_1", "NLS_UTF8", "MEMCG", "CFS_BANDWIDTH",
+                            "CGROUP_PIDS", "CGROUP_BPF", "SECCOMP_FILTER")
+                missing = [name for name in required if f"CONFIG_{name}=y" not in options]
+                if missing:
+                    raise ValueError("Missing Core kernel capabilities: " + ", ".join(missing))
                 result["python_free_elfs"] = validate_minimal(target)
                 for program in ("bin/homestead-broker", "bin/homestead-security",
                                 "libexec/homestead-pilot", "libexec/homestead-tool"):
@@ -442,7 +467,7 @@ def main():
                 (scratch / "record").replace(work / "last-build.json")
             print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256")}))
             return
-        if args.action in {"test-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "export"}:
+        if args.action in {"test-image", "pilot-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "export"}:
             record = json.loads((work / "last-build.json").read_text())
             if record["revision"] != args.revision:
                 raise ValueError("Build the current inputs before testing")
@@ -501,6 +526,12 @@ def main():
             verify = [(destination, guest),
                       ("/etc/systemd/system/homestead-smoke.service", service),
                       ("/etc/systemd/system/homestead-smoke.timer", timer)]
+            if args.action == "pilot-image":
+                model = run / "fixture.gguf"
+                model.write_bytes(vector)
+                for path, dest in ((server, "/root/qa-llama-server"), (model, "/root/fixture.gguf")):
+                    commands.append(f"write {path} {dest}")
+                    verify.append((dest, path))
             if args.action != "bench-image":
                 provider = build / "qa-provider"
                 if minimal and provider.is_file():

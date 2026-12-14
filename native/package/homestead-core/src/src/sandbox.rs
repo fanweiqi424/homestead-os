@@ -1,9 +1,16 @@
 //! The privileged controller sends data, never executable paths or shell
 //! fragments from an adapter. Unit lifetime is also bound to the broker.
-use crate::{fail, private, Result};
+use crate::{
+    authority::{Adapter, BOUND_MODEL, MODEL_STORE},
+    fail, private,
+    resources::{Limits, Plan},
+    Result,
+};
 use std::{
     fs,
-    io::Write,
+    io::{self, Read, Write},
+    os::fd::AsRawFd,
+    path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc,
     thread,
@@ -13,12 +20,25 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Local,
+    Resident,
     Api { custom_ca: bool },
     Tool,
     Advisor,
 }
 
-fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
+fn command(
+    unit: &str,
+    task: Option<&str>,
+    role: Role,
+    plan: &Plan,
+    model: Option<&str>,
+) -> Result<Command> {
+    if model.is_some() && role != Role::Resident {
+        return fail("invalid_binding");
+    }
+    if plan.render.is_some() && role != Role::Resident {
+        return fail("accelerator_scope");
+    }
     let mut cmd = Command::new("/usr/bin/systemd-run");
     cmd.env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -29,7 +49,11 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
             "--pipe",
             "--service-type=exec",
         ])
-        .arg(format!("--unit={unit}"));
+        .arg(format!("--unit={unit}"))
+        .arg(format!(
+            "--setenv=HOMESTEAD_LIMITS={}",
+            serde_json::to_string(plan)?
+        ));
     let mut property = |value: &str| {
         cmd.arg(format!("--property={value}"));
     };
@@ -58,17 +82,25 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
         "SystemCallFilter=@system-service memfd_create",
         "SystemCallErrorNumber=EPERM",
         "UMask=0077",
-        "RuntimeMaxSec=90",
+        "MemorySwapMax=0",
         "TimeoutStopSec=1",
         "KillMode=control-group",
         "KillSignal=SIGKILL",
         "SendSIGKILL=yes",
         "LimitCORE=0",
         "LimitNOFILE=128",
-        "TasksMax=32",
-        "CPUQuota=200%",
     ] {
         property(v);
+    }
+    property(&format!("RuntimeMaxSec={}", plan.runtime_seconds));
+    property(&format!("MemoryMax={}M", plan.memory_mib));
+    property(&format!("TasksMax={}", plan.tasks));
+    property(&format!("CPUQuota={}%", plan.cpu_quota));
+    if let Some(render) = &plan.render {
+        render.check()?;
+        property("DevicePolicy=closed");
+        property(&format!("DeviceAllow={} rw", render.path()));
+        property(&format!("BindPaths={}", render.path()));
     }
     if let Some(id) = task {
         let parent = format!("homestead-broker@{id}.service");
@@ -81,6 +113,17 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
         if custom_ca {
             property("LoadCredential=authority:/etc/homestead/provider.crt");
         }
+    } else if let Some(pin) = model {
+        if !private::digest(pin) {
+            return fail("invalid_binding");
+        }
+        // The server and the adapter share a new loopback-only namespace.
+        // No host sockets, model directory access or API credentials.
+        property("PrivateNetwork=yes");
+        property("RestrictAddressFamilies=AF_INET");
+        property(&format!(
+            "BindReadOnlyPaths={MODEL_STORE}/{pin}.gguf:{BOUND_MODEL}"
+        ));
     } else {
         property("PrivateNetwork=yes");
         property("SystemCallFilter=~@network-io");
@@ -90,10 +133,8 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
         property("PrivateUsers=yes");
         property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv/homestead/human -/srv/homestead/.control");
         property("ReadWritePaths=/srv/homestead/.pilot /srv/homestead/exchange");
-        property("MemoryMax=128M");
         cmd.arg("/usr/libexec/homestead-tool");
     } else {
-        property("MemoryMax=1G");
         property("DynamicUser=yes");
         property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv -/etc/homestead -/var/lib/homestead");
         cmd.arg("/usr/libexec/homestead-pilot");
@@ -104,37 +145,66 @@ fn command(unit: &str, task: Option<&str>, role: Role) -> Command {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    cmd
+    Ok(cmd)
 }
 
 fn terminate(child: &mut Child, unit: &str) -> Result<()> {
     // The kernel handles concurrent forks. Stop the unit as well in case it
     // was still queued or the cgroup was already removed.
     let group = format!("/sys/fs/cgroup/system.slice/{unit}");
+    // First stop the submitting client so it cannot queue a later start.
+    // BindsTo remains the independent backstop if this controller dies.
+    let _ = child.kill();
+    let _ = child.wait();
     let _ = fs::write(format!("{group}/cgroup.kill"), b"1");
-    let _ = Command::new("/usr/bin/systemctl")
+    let stopped = Command::new("/usr/bin/systemctl")
         .env_clear()
         .args(["stop", unit])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
-    let _ = child.kill();
-    let _ = child.wait();
-    match fs::read_to_string(format!("{group}/cgroup.events")) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Ok(text) if text.lines().any(|line| line == "populated 0") => Ok(()),
-        _ => fail("worker_cleanup"),
+        .status()?;
+    if !stopped.success() {
+        let state = Command::new("/usr/bin/systemctl")
+            .env_clear()
+            .args(["show", unit, "--property=ActiveState", "--value"])
+            .output()?;
+        if !matches!(&state.stdout[..], b"inactive\n" | b"failed\n") {
+            return fail("worker_cleanup");
+        }
     }
+    for _ in 0..50 {
+        match fs::read_to_string(format!("{group}/cgroup.events")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Ok(text) if text.lines().any(|line| line == "populated 0") => return Ok(()),
+            _ => thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    fail("worker_cleanup")
 }
 
 pub fn run(
     task: Option<&str>,
     role: Role,
     input: Vec<u8>,
+    guard: impl FnMut() -> Result<()>,
+) -> Result<Vec<u8>> {
+    let mut limits = Limits::default();
+    if role == Role::Tool {
+        limits.memory_mib = 128;
+    }
+    run_with(task, role, input, &limits.plan()?, guard)
+}
+
+pub fn run_with(
+    task: Option<&str>,
+    role: Role,
+    input: Vec<u8>,
+    plan: &Plan,
     mut guard: impl FnMut() -> Result<()>,
 ) -> Result<Vec<u8>> {
     if input.len() > 262144
+        || role == Role::Resident
         || task.is_some_and(|id| !private::digest(id))
         || (role == Role::Advisor && (task.is_some() || input.len() > 4096))
     {
@@ -149,7 +219,7 @@ pub fn run(
         },
         &private::random()?[..24]
     );
-    let mut cmd = command(&unit, task, role);
+    let mut cmd = command(&unit, task, role, plan, None)?;
     guard()?;
     let mut child = cmd.spawn()?;
     let mut stdin = child.stdin.take().ok_or("worker_pipe")?;
@@ -166,7 +236,7 @@ pub fn run(
     let result = (|| -> Result<()> {
         loop {
             guard()?;
-            if start.elapsed() > Duration::from_secs(95) {
+            if start.elapsed() > Duration::from_secs(u64::from(plan.runtime_seconds) + 5) {
                 return fail("worker_timeout");
             }
             if response.is_none() {
@@ -186,6 +256,9 @@ pub fn run(
                         Some(226) => "worker_namespace",
                         Some(228) => "worker_seccomp",
                         Some(243) => "worker_credential",
+                        Some(71) => "worker_limits",
+                        Some(72) => "worker_identity",
+                        Some(73) => "worker_accelerator",
                         _ => "worker_failed",
                     });
                 }
@@ -206,6 +279,170 @@ pub fn run(
         .ok_or_else(|| "worker_output".into())
 }
 
+// One request at a time. Both directions are nonblocking so that a stopped
+// reader or an unbounded writer cannot postpone revocation.
+pub struct Resident {
+    unit: String,
+    child: Option<Child>,
+    started: Instant,
+    timeout: Duration,
+}
+fn nonblocking(pipe: &impl AsRawFd) -> Result<()> {
+    let fd = pipe.as_raw_fd();
+    let old = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if old < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, old | libc::O_NONBLOCK) } < 0 {
+        return fail("worker_pipe");
+    }
+    Ok(())
+}
+impl Resident {
+    pub fn start(id: &str, adapter: &Adapter, plan: &Plan) -> Result<Self> {
+        adapter.validate()?;
+        if !private::digest(id) {
+            return fail("invalid_binding");
+        }
+        let unit = format!("hs-model-{}.service", &private::random()?[..24]);
+        let mut cmd = match adapter {
+            Adapter::Resident { runner_sha256, .. } => {
+                let mut cmd = command(&unit, Some(id), Role::Resident, plan, None)?;
+                cmd.args(["--resident", runner_sha256]);
+                cmd
+            }
+            Adapter::LlamaCpp {
+                model,
+                runner_sha256,
+                model_sha256,
+                gpu_layers,
+            } => {
+                if (*gpu_layers > 0) != plan.render.is_some() {
+                    return fail("accelerator_scope");
+                }
+                let store = Path::new(MODEL_STORE);
+                private::directory(store, 0, true)?;
+                private::regular(&store.join(format!("{model_sha256}.gguf")), 0, false)?;
+                let mut cmd = command(&unit, Some(id), Role::Resident, plan, Some(model_sha256))?;
+                cmd.args([
+                    "--llama",
+                    model,
+                    runner_sha256,
+                    model_sha256,
+                    &gpu_layers.to_string(),
+                ]);
+                cmd
+            }
+            _ => return fail("invalid_binding"),
+        };
+        let child = cmd.spawn()?;
+        let mut worker = Self {
+            unit,
+            child: Some(child),
+            started: Instant::now(),
+            timeout: Duration::from_secs(plan.runtime_seconds as u64),
+        };
+        let child = worker.child.as_mut().ok_or("worker_pipe")?;
+        nonblocking(child.stdin.as_ref().ok_or("worker_pipe")?)?;
+        nonblocking(child.stdout.as_ref().ok_or("worker_pipe")?)?;
+        Ok(worker)
+    }
+    pub fn check(&mut self) -> Result<()> {
+        if self.started.elapsed() >= self.timeout {
+            return fail("worker_timeout");
+        }
+        let child = self.child.as_mut().ok_or("worker_stopped")?;
+        if let Some(status) = child.try_wait()? {
+            return fail(match status.code() {
+                Some(226) => "worker_namespace",
+                Some(219) => "worker_cgroup",
+                Some(228) => "worker_seccomp",
+                Some(71) => "worker_limits",
+                Some(72) => "worker_identity",
+                Some(73) => "worker_accelerator",
+                Some(74) => "engine_start",
+                Some(75) => "engine_response",
+                Some(76) => "engine_network",
+                Some(77) => "engine_accelerator",
+                _ => "worker_stopped",
+            });
+        }
+        Ok(())
+    }
+    pub fn turn(
+        &mut self,
+        mut input: Vec<u8>,
+        mut guard: impl FnMut() -> Result<()>,
+    ) -> Result<Vec<u8>> {
+        if input.is_empty() || input.len() > 262144 || input.contains(&b'\n') {
+            return fail("request_limit");
+        }
+        input.push(b'\n');
+        let mut sent = 0;
+        let mut response = vec![];
+        loop {
+            guard()?;
+            self.check()?;
+            let child = self.child.as_mut().ok_or("worker_pipe")?;
+            let mut chunk = [0; 8192];
+            match child.stdout.as_mut().ok_or("worker_pipe")?.read(&mut chunk) {
+                Ok(0) => {
+                    // The transient service may close its stdout before
+                    // systemd-run reaps it and returns a structured status.
+                    for _ in 0..25 {
+                        guard()?;
+                        self.check()?;
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    return fail("worker_eof");
+                }
+                Ok(n) => {
+                    if sent != input.len() || response.len() + n > 131072 {
+                        return fail("worker_frame");
+                    }
+                    response.extend_from_slice(&chunk[..n]);
+                    if let Some(last) = response.iter().position(|&v| v == b'\n') {
+                        if last == 0 || last + 1 != response.len() {
+                            return fail("worker_frame");
+                        }
+                        response.pop();
+                        guard()?;
+                        return Ok(response);
+                    }
+                    continue;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                Err(_) => return fail("worker_output"),
+            }
+            if sent < input.len() {
+                match child
+                    .stdin
+                    .as_mut()
+                    .ok_or("worker_pipe")?
+                    .write(&input[sent..])
+                {
+                    Ok(0) => return fail("worker_io"),
+                    Ok(n) => {
+                        sent += n;
+                        continue;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                    Err(_) => return fail("worker_io"),
+                }
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+    }
+    pub fn stop(&mut self) -> Result<()> {
+        if let Some(mut child) = self.child.take() {
+            terminate(&mut child, &self.unit)?;
+        }
+        Ok(())
+    }
+}
+impl Drop for Resident {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,22 +451,56 @@ mod tests {
         for role in [
             Role::Tool,
             Role::Local,
+            Role::Resident,
             Role::Advisor,
             Role::Api { custom_ca: false },
             Role::Api { custom_ca: true },
         ] {
-            let cmd = command("test.service", Some(&"1".repeat(64)), role);
+            let plan = Plan {
+                cpu_quota: 75,
+                memory_mib: 192,
+                tasks: 12,
+                runtime_seconds: 45,
+                render: None,
+            };
+            let cmd = command("test.service", Some(&"1".repeat(64)), role, &plan, None).unwrap();
             let args: Vec<_> = cmd
                 .get_args()
                 .map(|v| v.to_string_lossy().into_owned())
                 .collect();
             let prop = |v: &str| args.contains(&format!("--property={v}"));
+            let binding = command(
+                "test.service",
+                Some(&"1".repeat(64)),
+                role,
+                &plan,
+                Some(&"2".repeat(64)),
+            );
+            if role == Role::Resident {
+                let server = binding.unwrap();
+                let props = |s: &str| server.get_args().any(|a| a.to_str() == Some(s));
+                assert!(props("--property=PrivateNetwork=yes"));
+                assert!(props("--property=RestrictAddressFamilies=AF_INET"));
+                assert!(!props(
+                    "--property=LoadCredential=provider:/etc/homestead/provider.token"
+                ));
+                assert!(props(&format!(
+                    "--property=BindReadOnlyPaths={MODEL_STORE}/{}.gguf:{BOUND_MODEL}",
+                    "2".repeat(64)
+                )));
+            } else {
+                assert!(binding.is_err());
+            }
             for required in [
                 "NoNewPrivileges=yes",
                 "CapabilityBoundingSet=",
                 "KillMode=control-group",
                 "ProtectSystem=strict",
-                "TasksMax=32",
+                "TasksMax=12",
+                "MemoryMax=192M",
+                "MemorySwapMax=0",
+                "CPUQuota=75%",
+                "RuntimeMaxSec=45",
                 "PrivateDevices=yes",
             ] {
                 assert!(prop(required));

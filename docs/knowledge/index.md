@@ -8,9 +8,12 @@ points to the current sources. An observation in a VM applies only to that VM.
 | --- | --- |
 | What is built and where does it run? | [Build and boot](../BUILD.md), [hardware](../HARDWARE.md), [signed Core](../CORE.md), [optional SDK](../DEVELOPMENT-TOOLS.md), [Pilot](../PILOT.md) |
 | Why these boundaries? | [Decisions and rejected approaches](decisions.md) |
+| How do quotas, checkpoints and audit work? | [Security and recovery](../SECURITY.md) |
 | What changed in performance? | [Benchmarks and work counts](benchmarks.md) |
 | Where did validation fail? | [Known defects and reproducers](issues.md) |
 | What development practices were reviewed? | [Source review](sources.md) and [pins](upstream.lock.json) |
+| Which local runtime sources were checked? | [Phase 3–4 dependencies](phase4-sources.md) |
+| What can the separate Human profile reuse? | [Local package decision and storage plan](human.md), [upstream catalogue](upstream-catalogue.md) |
 
 ## Security constraints
 
@@ -21,7 +24,8 @@ key changes, paid calls, merging or expansion beyond Phase 4.
 
 The [broker](../../native/package/homestead-core/src/src/bin/homestead-broker.rs)
 owns delegation. A [Covenant proof](../../native/package/homestead-core/src/src/authority/covenant.rs)
-has a bounded lifetime. Workers do not decide permissions. The injected test
+has a bounded lifetime. The [USB path](../../native/package/homestead-core/src/src/authority/media.rs)
+requires a separate owner signature. Workers do not decide permissions. The injected test
 simulator is excluded from the installed guest. Check the [builder's Core
 scan](../../scripts/builder.py) after every image change.
 

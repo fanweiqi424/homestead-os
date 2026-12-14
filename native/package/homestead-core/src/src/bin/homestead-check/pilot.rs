@@ -1,4 +1,10 @@
 //! Synthetic devices, prompts and disposable project data. Never in the installed image.
+#[path = "llama.rs"]
+pub(super) mod llama;
+#[path = "resident.rs"]
+pub(super) mod resident;
+#[path = "usb.rs"]
+mod usb;
 use super::{check, output, simulation::Key, Checks, Result};
 use homestead_core::{
     authority::{self, Challenge, LOCAL_RUNNER},
@@ -56,6 +62,11 @@ pub(super) fn model() -> Result<()> {
             }
             5 if obs["data"]["published"] == true => json!({"tool":"finish","answer":"delivered"}),
             _ => return Err("model_observation"),
+        },
+        "persist" => match step {
+            0 => write,
+            1 if obs["ok"] == true => json!({"tool":"finish","answer":"saved"}),
+            _ => return Err("persist_observation"),
         },
         "wait" => {
             let mut child = Command::new("/bin/sleep")
@@ -179,7 +190,13 @@ fn wait(id: &str, status: &str) -> Result<Value> {
         }
         if !matches!(
             current,
-            "queued" | "authorizing" | "thinking" | "executing" | "ready" | "waiting"
+            "queued"
+                | "authorizing"
+                | "awaiting_grant"
+                | "thinking"
+                | "executing"
+                | "ready"
+                | "waiting"
         ) {
             if let Some(code) = s["error"]
                 .as_str()
@@ -285,6 +302,34 @@ fn api(checks: &mut Checks) -> Result<()> {
     Ok(())
 }
 
+fn install_runner() -> Result<()> {
+    if fs::symlink_metadata(LOCAL_RUNNER).is_ok() {
+        return Err("unexpected_runner");
+    }
+    fs::copy("/usr/lib/homestead-check", LOCAL_RUNNER).map_err(|_| "runner_copy")?;
+    fs::set_permissions(LOCAL_RUNNER, fs::Permissions::from_mode(0o755)).map_err(|_| "runner_mode")
+}
+
+pub(super) fn persistent_task() -> Result<String> {
+    install_runner()?;
+    policy("autonomous")?;
+    let _active = simulator()?;
+    let id = start("persist")?;
+    let result = wait(&id, "completed")?;
+    if result["answer"] != "saved" || result["evidence"].as_array().map(Vec::len) != Some(1) {
+        return Err("cycle_evidence");
+    }
+    // Wait for the real writer to release the workspace after its terminal event.
+    let unit = format!("homestead-broker@{id}.service");
+    for _ in 0..100 {
+        if output("systemctl", &["is-active", &unit]).is_err() {
+            return Ok(id);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err("cycle_controller")
+}
+
 pub(super) fn run(checks: &mut Checks) -> Result<()> {
     let key = private::random().map_err(|_| "random")?;
     super::security::provision(key.as_bytes())?;
@@ -308,9 +353,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
         !denied.status.success()
             && String::from_utf8_lossy(&denied.stdout).contains("owner_required"),
     )?;
-    fs::copy("/usr/lib/homestead-check", LOCAL_RUNNER).map_err(|_| "runner_copy")?;
-    fs::set_permissions(LOCAL_RUNNER, fs::Permissions::from_mode(0o755))
-        .map_err(|_| "runner_mode")?;
+    install_runner()?;
     policy("ask")?;
     let active = simulator()?;
     let id = start("work")?;
@@ -458,6 +501,8 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
         id != new && wait(new, "cancelled")?["resumed_from"] == id,
     )?;
     api(checks)?;
+    resident::run(checks)?;
+    let engine_policy = llama::run(checks)?;
     policy("ask")?;
     let id = start("ask")?;
     let previous = wait(&id, "waiting")?;
@@ -486,6 +531,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && !log.contains(NOTE)
             && !log.contains("test.txt"),
     )?;
+    usb::run(checks, engine_policy)?;
     super::security::lock()?;
     check(
         checks,

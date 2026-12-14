@@ -64,6 +64,24 @@ fn offline() -> Result<()> {
 }
 
 fn operate(args: &[&str]) -> Result<Value> {
+    if matches!(
+        args.first(),
+        Some(
+            &("provision"
+                | "unlock"
+                | "resize"
+                | "checkpoint"
+                | "repair-checkpoint"
+                | "restore"
+                | "restore-retained"
+                | "retire-checkpoint"
+                | "retire-retained"
+                | "collect-checkpoints")
+        )
+    ) && vault::pending()?
+    {
+        return fail("restore_pending");
+    }
     match args {
         ["firewall-status"] => firewall::status(),
         ["repair-firewall"] => firewall::install(true),
@@ -93,7 +111,15 @@ fn operate(args: &[&str]) -> Result<Value> {
             )
         }
         ["checkpoint"] => vault::checkpoint(),
-        ["restore", id] => vault::restore(id),
+        ["repair-checkpoint", id] => vault::repair(id, None),
+        ["repair-checkpoint", id, name] => vault::repair(id, Some(name)),
+        ["checkpoints"] => vault::history(),
+        ["recover-restore"] => vault::recover(),
+        ["retire-checkpoint", id, keep] => vault::retire(id, None, keep),
+        ["retire-retained", name, id, keep] => vault::retire(id, Some(name), keep),
+        ["collect-checkpoints"] => vault::collect(),
+        ["restore", id] => vault::restore(id, None),
+        ["restore-retained", name, digest] => vault::restore(digest, Some(name)),
         _ => fail("usage"),
     }
 }
@@ -137,7 +163,9 @@ fn run() -> Result<Value> {
     }
     let operation = args.first().ok_or("usage")?;
     journal.event("security_intent", operation, &serde_json::to_vec(&args)?)?;
-    let result = if args.as_slice() == ["assess"] {
+    let result = if args.as_slice() == ["rotate-audit"] {
+        journal.rotate().map(|_| json!({"sealed":journal.head}))
+    } else if args.as_slice() == ["assess"] {
         assessment::run(&journal)
     } else {
         operate(&args)

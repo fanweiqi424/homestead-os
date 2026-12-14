@@ -86,8 +86,14 @@ class VerifiedBootTests(unittest.TestCase):
                     row.update(suite=suite, checks=dict.fromkeys(host.QA_CHECKS[suite],True))
                     if suite == "pilot":
                         row["removal_ms"] = 50
+                        row["virtual_usb_ms"] = 100
+                        row["inference"] = dict(json.loads((host.ROOT / "build/recipe.json").read_bytes())["pilot_qa"],
+                                                first_ms=300, resume_ms=200)
+                    elif suite == "security":
+                        row.update(first_bytes=64*2**20, two_bytes=68*2**20)
                 elif suite == "cycle":
                     row["phase"] = str(i)
+                    row["workspace"] = ("sealed","reopened_interrupted","repaired_damaged_restored")[i-1]
                 elif suite == "benchmark":
                     row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
                                idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)
@@ -111,6 +117,24 @@ class VerifiedBootTests(unittest.TestCase):
                     host.export_installation(SimpleNamespace(**{**vars(args),"anchor":anchor,
                                                            "generation":minimum}),self.revision)
                 self.assertFalse(destination.exists())
+            # A matching image marker alone cannot upgrade older QA results.
+            for suite, filename, change in [
+                ("pilot", "report.json", lambda r: r["inference"].update(server_sha256="0"*64)),
+                ("pilot", "report.json", lambda r: r["checks"].pop("usb_engine_revoked")),
+                ("pilot", "report.json", lambda r: r.update(virtual_usb_ms=3000)),
+                ("security", "report.json", lambda r: r["checks"].pop("checkpoint_gc_integrity")),
+                ("security", "report.json", lambda r: r.update(two_bytes=r["first_bytes"])),
+                ("cycle", "report-3.json", lambda r: r.update(workspace="restored")),
+            ]:
+                path = artifacts / ("vm-" + suite) / filename
+                original = path.read_bytes()
+                result = json.loads(original)
+                change(result)
+                path.write_text(json.dumps(result))
+                with self.subTest(suite=suite, file=filename), self.assertRaises(ValueError):
+                    host.export_installation(args, self.revision)
+                self.assertFalse(destination.exists())
+                path.write_bytes(original)
             copies.assert_not_called()
             host.export_installation(args,self.revision)
         meta = json.loads((destination/"installation.json").read_text())

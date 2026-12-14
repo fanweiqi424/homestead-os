@@ -201,6 +201,166 @@ pub(super) fn lock() -> Result<()> {
     Ok(())
 }
 
+// Only the injected QA binary uses this reproducible, public test input.
+// No owner or device key has to survive any of the three VM lifetimes.
+pub(super) fn cycle(phase: &str) -> Result<&'static str> {
+    let fixture = fs::read("/var/lib/homestead/test-generation").map_err(|_| "cycle_marker")?;
+    let key = crypto::hash(&fixture).map_err(|_| "cycle_key")?;
+    let record = Path::new(STORE).join("cycle.json");
+    let snapshot = |id: &str| -> Result<Value> {
+        let state = success(BROKER, &["status", id], b"")?;
+        let audit = success(BROKER, &["audit"], b"")?;
+        if state["id"] != id
+            || state["status"] != "completed"
+            || state["answer"] != "saved"
+            || state["evidence"].as_array().map(Vec::len) != Some(1)
+            || audit["sequence"].as_u64().unwrap_or_default() < 4
+        {
+            return Err("cycle_evidence");
+        }
+        let digest = crypto::hash(state.to_string().as_bytes()).map_err(|_| "cycle_digest")?;
+        Ok(json!({"id":id, "digest":digest, "audit":audit}))
+    };
+    if call(BROKER, &["tasks"], b"")?["error"] != "workspace_locked" {
+        return Err("cycle_unsealed");
+    }
+    if phase == "1" {
+        provision(key.as_bytes())?;
+        let task = snapshot(&super::pilot::persistent_task()?)?;
+        invoke(json!({"tool":"write","name":"note.txt","text":DATA}))?;
+        lock()?;
+        let backup = run_cli(&["checkpoint"], b"")?;
+        private::atomic(
+            &record,
+            json!({"task":task, "backup":backup}).to_string().as_bytes(),
+        )
+        .map_err(|_| "cycle_record")?;
+        return Ok("sealed");
+    }
+    let mut saved: Value =
+        serde_json::from_slice(&private::read(&record, 4096).map_err(|_| "cycle_record")?)
+            .map_err(|_| "cycle_format")?;
+    let id = saved["task"]["id"].as_str().ok_or("cycle_task")?;
+    if run_cli(&["status"], b"")?["locked"] != true {
+        return Err("cycle_mapped");
+    }
+    if phase == "3" {
+        let checkpoint = saved["backup"]["checkpoint"]
+            .as_str()
+            .ok_or("cycle_checkpoint")?;
+        let damaged = saved["damaged"].as_str().ok_or("cycle_damage")?;
+        if run_cli(&["status"], b"")?["restore_pending"] != true
+            || !reject(&["unlock"], key.as_bytes(), "restore_pending")?
+            || !reject(&["repair-checkpoint", damaged], b"", "restore_pending")?
+            || run_cli(&["recover-restore"], b"")?["recovery"] != "cancelled"
+            || run_cli(&["recover-restore"], b"")?["recovery"] != "idle"
+            || !reject(&["restore", damaged], key.as_bytes(), "checkpoint_damaged")?
+            || Path::new(STORE).join(".restore.luks").exists()
+            || Path::new("/dev/mapper/hs-workspace").exists()
+        {
+            return Err("cycle_interruption");
+        }
+        let history = run_cli(&["checkpoints"], b"")?;
+        if history["damaged"] != json!([damaged])
+            || history["checkpoints"] != json!([checkpoint])
+            || history["restore_pending"] != false
+            || !reject(&["collect-checkpoints"], b"", "checkpoint_damaged")?
+            || !reject(
+                &["repair-checkpoint", checkpoint],
+                b"",
+                "repair_source_mismatch",
+            )?
+            || run_cli(&["repair-checkpoint", damaged], b"")?["repaired"] != damaged
+            || run_cli(&["checkpoints"], b"")?["damaged"] != json!([])
+            || run_cli(&["checkpoint"], b"")?["checkpoint"] != damaged
+        {
+            return Err("cycle_repair");
+        }
+        run_cli(&["unlock"], key.as_bytes())?;
+        if invoke(json!({"tool":"read","name":"note.txt"}))?["text"] != "later" {
+            return Err("cycle_damage_changed_active");
+        }
+        lock()?;
+        run_cli(&["restore", checkpoint], key.as_bytes())?;
+    }
+    let reopened = run_cli(&["unlock"], key.as_bytes())?;
+    let before = invoke(json!({"tool":"read","name":"note.txt"}))?;
+    if reopened["quotas"]["usage"]["pilot"]["limit_kib"] != 16384
+        || snapshot(id)? != saved["task"]
+        || before["text"] != DATA
+    {
+        return Err("cycle_changed");
+    }
+    let result = if phase == "2" {
+        invoke(
+            json!({"tool":"write","name":"note.txt","text":"later","previous_sha256":before["sha256"]}),
+        )?;
+        if invoke(json!({"tool":"read","name":"note.txt"}))?["text"] != "later" {
+            return Err("cycle_mutation");
+        }
+        lock()?;
+        let later = run_cli(&["checkpoint"], b"")?;
+        let bad = later["checkpoint"].as_str().ok_or("damaged_id")?;
+        if later == saved["backup"] {
+            return Err("cycle_alias");
+        }
+        private::atomic(
+            &Path::new(STORE).join("checkpoints").join(bad),
+            b"truncated",
+        )
+        .map_err(|_| "cycle_damage")?;
+        saved["damaged"] = json!(bad);
+        private::atomic(&record, saved.to_string().as_bytes()).map_err(|_| "cycle_save")?;
+        // Kill the actual restore after its durable intent and before
+        // decryption. This only affects the disposable QA disk.
+        let mut child = Command::new(CLI)
+            .args([
+                "restore",
+                saved["backup"]["checkpoint"].as_str().ok_or("cycle_id")?,
+            ])
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "interrupt_start")?;
+        child
+            .stdin
+            .take()
+            .ok_or("interrupt_pipe")?
+            .write_all(key.as_bytes())
+            .map_err(|_| "interrupt_key")?;
+        let staging = Path::new(STORE).join(".restore.luks");
+        let mut stopped = false;
+        for _ in 0..3000 {
+            if staging.is_file() {
+                stopped = child.kill().is_ok();
+                break;
+            }
+            if child.try_wait().map_err(|_| "interrupt_wait")?.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = child.wait();
+        if !stopped
+            || !Path::new(STORE).join("restore.json").is_file()
+            || Path::new("/dev/mapper/hs-workspace").exists()
+        {
+            return Err("interrupt_window");
+        }
+        return Ok("reopened_interrupted");
+    } else {
+        let request = json!({"schema":1,"goal":"persist","project":"qa","tools":["write"]});
+        if call(BROKER, &["start"], request.to_string().as_bytes())?["error"] != "safe_recovery" {
+            return Err("cycle_safe");
+        }
+        "repaired_damaged_restored"
+    };
+    lock()?;
+    Ok(result)
+}
+
 // Use real kernel credentials, no supplementary groups and no shell.
 fn probe_as(name: &str, what: &str) -> Result<i32> {
     let id = |flag| -> Result<u32> {
@@ -417,6 +577,12 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
     firewall(checks)?;
     let root = Path::new(WORK);
     let store = Path::new(STORE);
+    let volume_hash = || -> Result<String> {
+        let file = fs::File::open(store.join("volume.luks")).map_err(|_| "active_image")?;
+        Ok(crypto::hash_copy(file, std::io::sink())
+            .map_err(|_| "volume_digest")?
+            .0)
+    };
     let key = private::random().map_err(|_| "random")?;
     let wrong = private::random().map_err(|_| "random")?;
     check(checks, "owner_only", probe_as("hsworkspace", "owner")? == 0)?;
@@ -427,7 +593,33 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
         "locked_default",
         denied()? && !store.join("volume.luks").exists(),
     )?;
+    let policy_file = Path::new("/etc/homestead/storage.json");
+    let configure = |limit: u64, capacity: u64, keep: u64| -> Result<()> {
+        private::atomic(
+            policy_file,
+            json!({"schema":1,"reserve_mib":600,"max_volume_mib":limit,
+            "checkpoint_mib":capacity,"checkpoints":keep,"retained":2})
+            .to_string()
+            .as_bytes(),
+        )
+        .map_err(|_| "storage_config")
+    };
+    configure(192, 512, 2)?;
+    let capped = reject(
+        &["provision", "256", "96", "16", "16"],
+        b"",
+        "new_volume_required",
+    )?;
+    configure(256, 512, 2)?;
     let state = provision(key.as_bytes())?;
+    check(
+        checks,
+        "quota_policy",
+        capped
+            && state["storage"]["reserve_mib"] == 600
+            && state["storage"]["max_volume_mib"] == 256
+            && state["storage"]["checkpoints"] == 2,
+    )?;
     let mounted = fs::read_to_string("/proc/mounts")
         .map_err(|_| "mounts")?
         .lines()
@@ -548,12 +740,56 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && fs::read_to_string(root.join("human/secret")).unwrap_or_default() == SECRET,
     )?;
     lock()?;
+    configure(256, 16, 2)?;
+    let budget = reject(&["checkpoint"], b"", "checkpoint_budget")?;
+    configure(256, 512, 2)?;
     let backup = run_cli(&["checkpoint"], b"")?;
     let id = backup["checkpoint"].as_str().ok_or("checkpoint_id")?;
+    let space = || -> Result<u64> {
+        run_cli(&["checkpoints"], b"")?["ciphertext_bytes"]
+            .as_u64()
+            .ok_or("snapshot_usage")
+    };
+    let first = space()?;
     check(
         checks,
         "checkpoint",
-        private::digest(id) && run_cli(&["checkpoint"], b"")? == backup,
+        private::digest(id)
+            && budget
+            && run_cli(&["checkpoint"], b"")? == backup
+            && space()? == first,
+    )?;
+    // Damage one actual encrypted object without changing the manifest,
+    // then reconstruct only from the exact locked source image.
+    let manifest: Value = serde_json::from_slice(
+        &private::read(&store.join("checkpoints").join(id), 65536).map_err(|_| "checkpoint_map")?,
+    )
+    .map_err(|_| "checkpoint_parse")?;
+    let block_id = manifest["blocks"][0]
+        .as_str()
+        .filter(|s| private::digest(s))
+        .ok_or("checkpoint_block")?;
+    let block = store.join("ciphertext").join(block_id);
+    private::atomic(&block, b"damaged").map_err(|_| "damage_object")?;
+    let damaged = run_cli(&["checkpoints"], b"")?;
+    check(
+        checks,
+        "checkpoint_gc_integrity",
+        reject(&["collect-checkpoints"], b"", "checkpoint_damaged")?
+            && fs::read(&block).map_err(|_| "gc_deleted_block")? == b"damaged"
+            && volume_hash()? == id,
+    )?;
+    check(
+        checks,
+        "checkpoint_repair",
+        damaged["damaged"] == json!([id])
+            && damaged["checkpoints"] == json!([])
+            && reject(&["restore", id], key.as_bytes(), "checkpoint_damaged")?
+            && volume_hash()? == id
+            && run_cli(&["repair-checkpoint", id], b"")?["repaired"] == id
+            && run_cli(&["checkpoints"], b"")?["damaged"] == json!([])
+            && run_cli(&["checkpoint"], b"")? == backup
+            && space()? == first,
     )?;
     run_cli(&["unlock"], key.as_bytes())?;
     invoke(
@@ -575,6 +811,43 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
     run_cli(&["block-digest", digest], b"")?;
     let restored = run_cli(&["restore", id], key.as_bytes())?;
     let prior = restored["retained"].as_str().ok_or("retained")?;
+    let prior_hash = restored["retained_sha256"].as_str().ok_or("prior_hash")?;
+    check(
+        checks,
+        "repair_source_pin",
+        reject(&["repair-checkpoint", id], b"", "repair_source_mismatch")?
+            && reject(
+                &["repair-checkpoint", id, prior],
+                b"",
+                "repair_source_mismatch",
+            )?
+            && reject(
+                &["repair-checkpoint", id, "../volume.luks"],
+                b"",
+                "invalid_retained",
+            )?
+            && run_cli(&["checkpoints"], b"")?["checkpoints"] == json!([id]),
+    )?;
+    // Recreate the exact durable record left if execution ends after
+    // exchange and publication of the retained file, before clearing intent.
+    let after = volume_hash()?;
+    private::atomic(
+        &store.join("restore.json"),
+        json!({"schema":1,"name":prior,
+        "checkpoint":id,"before":prior_hash,"ready":after})
+        .to_string()
+        .as_bytes(),
+    )
+    .map_err(|_| "restore_record")?;
+    let completed = run_cli(&["recover-restore"], b"")?;
+    check(
+        checks,
+        "restore_interruption",
+        completed["recovery"] == "committed"
+            && completed["retained_sha256"] == prior_hash
+            && after == volume_hash()?
+            && run_cli(&["recover-restore"], b"")?["recovery"] == "idle",
+    )?;
     run_cli(&["unlock"], key.as_bytes())?;
     check(
         checks,
@@ -591,7 +864,67 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && read()?["text"] == DATA
             && fs::read_to_string(root.join("human/secret")).unwrap_or_default() == SECRET,
     )?;
+    // This checkpoint has a valid LUKS header, passphrase and image digest
+    // but lacks a usable allocation. It must never displace the good volume.
+    private::atomic(&root.join(".control/limits"), b"{}").map_err(|_| "invalid_limits")?;
     lock()?;
+    let invalid = run_cli(&["checkpoint"], b"")?;
+    let bad_id = invalid["checkpoint"].as_str().ok_or("invalid_id")?;
+    let total = space()?;
+    check(
+        checks,
+        "checkpoint_reuse",
+        first > 0
+            && first <= 256 * 1024 * 1024
+            && total > first
+            && total < first * 2
+            && run_cli(&["checkpoint"], b"")? == invalid,
+    )?;
+    println!("HOMESTEAD_CIPHERTEXT {first} {total}");
+    let recovered = run_cli(&["restore-retained", prior, prior_hash], key.as_bytes())?;
+    run_cli(&["unlock"], key.as_bytes())?;
+    check(
+        checks,
+        "undo_restore",
+        recovered["restored"] == prior_hash
+            && read()?["text"] == "after"
+            && store.join(prior).is_file(),
+    )?;
+    lock()?;
+    let before = volume_hash()?;
+    check(
+        checks,
+        "restore_preflight",
+        reject(&["restore", bad_id], key.as_bytes(), "checkpoint_preflight")?
+            && volume_hash()? == before
+            && denied()?
+            && !Path::new("/dev/mapper/hs-workspace").exists(),
+    )?;
+    check(
+        checks,
+        "retention",
+        reject(&["checkpoint"], b"", "checkpoint_capacity")?
+            && reject(
+                &["retire-checkpoint", id, id],
+                b"",
+                "retain_distinct_checkpoint",
+            )?
+            && reject(
+                &["retire-checkpoint", id, bad_id],
+                key.as_bytes(),
+                "checkpoint_preflight",
+            )?
+            && run_cli(&["retire-checkpoint", bad_id, id], key.as_bytes())?["kept"] == id
+            && space()? == first
+            && store.join("checkpoints").join(id).is_file()
+            && !store.join("checkpoints").join(bad_id).exists()
+            && run_cli(&["retire-retained", prior, prior_hash, id], key.as_bytes())?
+                ["released_bytes"]
+                == 256 * 1024 * 1024
+            && !store.join(prior).exists()
+            && run_cli(&["collect-checkpoints"], b"")?["released_bytes"] == 0
+            && volume_hash()? == before,
+    )?;
     let fake = crypto::hash(b"invalid").map_err(|_| "bad_id")?;
     private::atomic(&store.join("checkpoints").join(&fake), b"changed").map_err(|_| "fake")?;
     check(
@@ -608,6 +941,37 @@ pub(super) fn run(checks: &mut Checks) -> Result<()> {
             && [&key[..], &wrong[..], SECRET, DATA]
                 .iter()
                 .all(|needle| !history.contains(needle)),
+    )?;
+    {
+        let mut journal = homestead_core::audit::Journal::open(&store.join("audit"))
+            .map_err(|_| "rotate_open")?;
+        for _ in 0..128 {
+            journal
+                .event("security_failed", "qa", b"fixture")
+                .map_err(|_| "rotate_event")?;
+        }
+    }
+    let rolled = run_cli(&["rotate-audit"], b"")?;
+    let head = run_cli(&["audit"], b"")?;
+    let archive = store.join("audit").join(format!(
+        "sealed-{}",
+        rolled["sealed"]["hash"].as_str().ok_or("roll_hash")?
+    ));
+    let sealed = private::read(&archive, 1024 * 1024).map_err(|_| "sealed_missing")?;
+    check(
+        checks,
+        "audit_rotation",
+        head["sequence"].as_u64().ok_or("seq")?
+            == 1 + rolled["sealed"]["sequence"].as_u64().ok_or("roll_seq")?
+            && run_cli(&["assess"], b"")?["signals"]["recent_failures"] == 125,
+    )?;
+    private::atomic(&archive, &sealed[..sealed.len() - 1]).map_err(|_| "archive_short")?;
+    let tampered = reject(&["audit"], b"", "audit_incomplete")?;
+    private::atomic(&archive, &sealed).map_err(|_| "archive_recover")?;
+    check(
+        checks,
+        "archive_integrity",
+        tampered && run_cli(&["audit"], b"")?["sequence"].as_u64() > head["sequence"].as_u64(),
     )?;
     run_cli(&["unlock"], key.as_bytes())?;
     OpenOptions::new()

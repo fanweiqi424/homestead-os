@@ -16,7 +16,7 @@ use std::{
 const DOMAIN: &str = "homestead.covenant.grant.v1";
 const PROOF_MS: u64 = 1000;
 
-fn clock_ms() -> Result<u64> {
+pub(super) fn clock_ms() -> Result<u64> {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,

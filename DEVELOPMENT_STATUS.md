@@ -1,9 +1,61 @@
 # Homestead OS development status
 
-Updated 2026-12-13 on `dev/native-rewrite`. The owner authorized incremental commits
+Updated 2026-12-14 NZDT on `dev/native-rewrite`. The owner authorized incremental commits
 and pushes to this development branch. Keep `main` and the recovery resources intact.
 
-## Resume order
+## Phase 3–4 development acceptance
+
+Current input `7130d3a8`. The [evidence log](docs/STATUS.md) has the full
+input and image hashes, exact commands and private report references.
+The [Human dependency and storage plan](docs/knowledge/human.md) uses
+both local Buildroot inventories. No Human implementation or Phase 5.
+
+- [x] Python-free Core and detached SDK passed 40 and 46 checks, each
+  with three inventory validations.
+- [x] All 38 Pilot checks passed. Real CPU inference used a generated
+  test model. Virtual USB removal revoked the active task in 222 ms.
+- [x] All 43 security checks and three persistent recovery boots passed.
+  Two checkpoints of a 256 MiB test volume used 99 MiB of unique ciphertext.
+- [x] Ten signed boot checks and three benchmark boots passed. All seven
+  suites used one pair. Median multi-user entry was 2.235 s and idle
+  memory was 191.39 MiB. Installed size was 95.89 MiB.
+- [ ] Export and independently verify private media, then publish only
+  `dev/native-rewrite`. Preserve the independently checked `boot-003`.
+
+Physical deployment remains separate. Validate real USB transport and
+signer custody, actual GPU computation and driver isolation, firmware
+and rollback trust, hardware power-loss recovery, network policy, NUMA
+and ECC on the intended machines. No real Covenant was provisioned.
+
+## Earlier implementation checkpoints
+
+Work resumed at `136fcf8` plus the working tree. The local owner
+instructions remain outside Git. Both upstream catalogue files are retained.
+
+1. [x] Verify three encrypted boots on input `e46cc6bd`. Recheck preflight with storage changes.
+2. [x] Bound encrypted storage, retention and verified journal rotation.
+   Input `863a4a42` passed 40 security checks and three boots with an
+   interrupted restore and a damaged checkpoint. Revalidate on final media.
+3. [x] Exercise signed removable media plus a separate owner grant and revocation.
+   Input `caf8f4be` passed 23 Pilot checks, including a QEMU USB disconnect.
+4. [x] Exercise resource policy, isolated resident workers and scoped devices.
+   Input `a3967b0d` passed 29 checks with two virtual DRM nodes.
+   Cross-build b10702 and qualify CPU inference on `0359a3f2`.
+   Confirm refusal of unsupported offload and unplug during real inference.
+   The 38-check Pilot suite passed on `7130d3a8`.
+
+Physical USB, GPU, firmware and deployment trust require separate validation.
+No real Covenant enrollment, desktop code or Forge work.
+The local Buildroot inventory and conservative storage plan are recorded.
+The incoming tree hashed to `22d36bf3`. The earlier `llama_model_pin`
+failure was corrected. On `0359a3f2`, Pilot passed 36 checks and security
+passed 42, including damaged-block repair. On `7130d3a8` the 43 security
+checks and all three recovery boots passed. The original `boot-003` matched
+all four prior VM report markers and both SHA-256 digests on read-back.
+The optional `inference` action uses the verified b10702 source cache
+in the builder. [Evidence and resume notes](docs/STATUS.md) record the pins.
+
+### Previous handoff
 
 The overnight session did not run. Work resumed at `ce6ca3d` with the existing
 Core validation changes, including the untracked Rust recovery tests. Keep
@@ -21,7 +73,7 @@ benchmarks, known defects and the development source review.
    on disposable VM media. Test isolation, audit, integrity and firewall
    enforcement. Keep physical deployment and owner keys outside the work.
 
-## Active milestones
+## Milestone history
 
 1. Native migration, pushed as `8f61ec9`. Buildroot cross-compile, all 30 tests, Rust diagnostic
    projection, ASan/UBSan, 34 QEMU checks and three full VM inventory schema
@@ -73,14 +125,16 @@ No USB presence check grants access. No private Covenant key is stored.
 - [x] Verify integrity, damaged blocks and safe recovery on signed VM media.
 - [x] Exercise content checks, emergency lock and a constrained
   independent security assessment. All 32 guest checks passed on `0519f6bb`.
-- [ ] Rehearse recovery with an unusable encrypted checkpoint and across guest restarts.
+- [x] Rehearse recovery with an unusable encrypted checkpoint and across guest restarts.
+  On `7130d3a8`, restart recovered the interrupted transaction, repaired
+  a matching generation and restored the older one in safe mode.
 - [ ] Rerun the integrated acceptance matrix and publish the development branch.
 
 ## Historical Python milestone
 
 Updated: 2026-12-11. Branch: `dev/phase2-build-discovery`.
 
-## Current objective
+### Objective at the Python milestone
 
 Completed the bounded Phase 2 prerequisite: a repeatable, pinned, incremental
 build/sync/VM test workflow and the first read-only hardware inventory engine.
