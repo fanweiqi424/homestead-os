@@ -126,6 +126,32 @@ fn measure() {
             .filter_map(|line| line.split_whitespace().next())
             .collect();
         assert!(!names.iter().any(|s| s.starts_with("homestead-managed@")));
+        // Measure the same six installed commands and verified read on both
+        // sides of Phase 5. Exclude every injected QA executable.
+        let homestead_bytes: u64 = [
+            "bin/homestead-core",
+            "bin/homestead-hardware",
+            "bin/homestead-broker",
+            "bin/homestead-security",
+            "libexec/homestead-tool",
+            "libexec/homestead-pilot",
+        ]
+        .iter()
+        .map(|name| fs::metadata(format!("/usr/{name}")).unwrap().len())
+        .sum();
+        let mut reads = Vec::new();
+        for i in 0..12 {
+            let start = Instant::now();
+            let output = query("/usr/bin/homestead-core", &["capabilities"]);
+            let elapsed = start.elapsed().as_micros();
+            assert!(output.contains("\"ok\":true") && output.contains("\"storage.virtio\""));
+            if i != 0 {
+                reads.push(elapsed);
+            }
+        }
+        extra.push_str(&format!(
+            ",\"capabilities_us\":{reads:?},\"homestead_bytes\":{homestead_bytes}"
+        ));
         extra.push_str(&format!(
             ",\"manager_bytes\":{},\"core_main_pid\":0,\"running_services\":{}",
             core.len(),

@@ -317,6 +317,12 @@ def parse_benchmark(output, returncode):
             raise RuntimeError("Inconsistent CPU ticks in VM measurements")
     if "core_main_pid" in report and (type(report["core_main_pid"]) is not int or report["core_main_pid"] != 0):
         raise RuntimeError("Unexpected persistent Core process")
+    if "capabilities_us" in report or "homestead_bytes" in report:
+        samples = report.get("capabilities_us")
+        if (type(report.get("homestead_bytes")) is not int or report["homestead_bytes"] <= 0
+                or not isinstance(samples, list) or len(samples) != 11
+                or not all(type(x) is int and x > 0 for x in samples)):
+            raise RuntimeError("Invalid Core measurements")
     return report
 
 

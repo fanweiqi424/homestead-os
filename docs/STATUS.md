@@ -2,6 +2,48 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Phase 5 preflight, 2026-12-21 NZDT
+
+`git status --short --branch`, `git log -5 --oneline --decorate` and
+`git rev-parse HEAD v0.2.0-vm^{commit} v0.1.0-baseline^{commit}` confirmed
+`dev/native-rewrite` and the VM tag at `7aa9758`, baseline `0063c79`,
+expected origin and only the owner's untracked AGENTS.md. Created
+`dev/phase5-forge`. No network query or push. The original
+`verify-media` command below and `shasum -a 256 ../boot-004/SHA256SUMS`
+matched the independent generation 5 pin and prior checksum.
+
+The original Docker Desktop container was stopped (exit 255, no OOM
+flag). Verified its image and named volume, then used
+`docker --context desktop-linux start homestead-builder`. Ran
+`python3 scripts/homestead.py ACTION --docker-context desktop-linux`
+with `doctor` and `bootstrap`. Ubuntu 24.04.5, UID 1001, 12 CPUs,
+19,998 MiB RAM, 4,095 MiB swap and 652.4 GiB free. All 14,985 files
+matched the pinned Buildroot archive. No competing make or ninja.
+Prior Core input, image digests and installed bytes matched the matrix
+below. The Intel Mac reported 16 threads, 32 GiB, AC power, 1.7 TiB free,
+Python 3.13.1 and QEMU 11.1.1. Host `python3 tools/dev/check.py`
+passed 28 workflow, five boot and 15 reference checks.
+The [checklist](../DEVELOPMENT_STATUS.md) records the remaining sequence.
+
+The first benchmark preparation was interrupted by a session restart.
+There was no completed report or running VM. After the replacement
+passed, the revision-checked `release-image` removed only that interrupted
+copy. Extended the injected harness to count all six installed commands
+and time a verified `homestead-core capabilities` read. The incomplete
+sample test initially failed as expected, then passed with the host
+validator. Reran the 48 checks and `python3 tools/dev/knowledge.py`.
+
+`benchmark --runs 3 --timeout 420 --revision` with the full `7130d3a8`
+input below passed on the original pair (`vm-1797810928018205000`).
+The six executables totaled 4,450,240 bytes and the pristine filesystem
+used 100,548,608 installed bytes. All three offline HVF guests powered off
+with seven running services and no resident Core. Median multi-user entry
+was 2.304 s (2.264–2.423), idle memory 198,616 KiB (197,648–199,840)
+and first boot service memory peak 4,444,160 bytes (4,378,624–4,452,352).
+One busy tick in 6,000. One warm-up and 11 timed calls per operation
+per boot, 99 inventory calls and 33 registry calls, zero errors.
+Median registry read 8,757 µs (8,342–10,142).
+
 ## Phase 3–4 integration, 2026-12-14 NZDT
 
 Start at [the development checklist](../DEVELOPMENT_STATUS.md). This

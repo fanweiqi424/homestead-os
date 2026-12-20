@@ -306,6 +306,12 @@ class WorkflowTests(unittest.TestCase):
         def result(fields):
             return "HOMESTEAD_BENCH " + json.dumps(fields) + "\nPower down"
         self.assertEqual(host.parse_benchmark(result(data), 0), data)
+        measured = dict(capabilities_us=[21]*11, homestead_bytes=10000)
+        self.assertEqual(host.parse_benchmark(result(data | measured), 0), data | measured)
+        for bad in [dict(capabilities_us=[0]*11), dict(homestead_bytes=False),
+                    dict(capabilities_us=[9]*10)]:
+            with self.assertRaises(RuntimeError):
+                host.parse_benchmark(result(data | measured | bad), 0)
         for update in [dict(idle_busy_pct=101), dict(default_us=[10]), dict(native=1),
                        dict(root_used_kib=-1), dict(no_tools_us=[False]*11),
                        dict(sample_ticks=0), dict(sample_ticks=2000, busy_ticks=100),

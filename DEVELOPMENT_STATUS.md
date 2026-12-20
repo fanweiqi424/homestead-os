@@ -1,9 +1,23 @@
 # Homestead OS development status
 
-Updated 2026-12-14 NZDT on `dev/native-rewrite`. The owner authorized incremental commits
-and pushes to this development branch. Keep `main` and the recovery resources intact.
+Updated 2026-12-21 NZDT on `dev/phase5-forge`. Local commits only.
+Start from `7aa9758` (`v0.2.0-vm`). Preserve the private generation 5
+media, all earlier checkpoints, authentication and release trust.
 
-## Phase 3–4 development acceptance
+## Phase 5 — Forge
+
+1. [x] Verify the checkout, boot-004, non-root builder and pinned source tree.
+2. [x] Measure the unchanged Core pair, including signed capability queries.
+3. [ ] Project the upstream catalogue into discovery. Review, pin and package
+   the small GMP source subset with licenses and an exact SDK dependency.
+4. [ ] Compile in a bounded offline guest worker. Verify the binary, check
+   independent integer results and measure throughput before activating it.
+5. [ ] Exercise typed owner and Pilot calls, cancellation, refusal paths,
+   component reuse and rollback in QEMU.
+6. [ ] Recheck all earlier suites on the same pair, compare costs and record
+   [evidence](docs/STATUS.md). Stay in Phase 5.
+
+## Phase 3–4 development acceptance (historical)
 
 Current input `7130d3a8`. The [evidence log](docs/STATUS.md) has the full
 input and image hashes, exact commands and private report references.
@@ -19,8 +33,8 @@ both local Buildroot inventories. No Human implementation or Phase 5.
 - [x] Ten signed boot checks and three benchmark boots passed. All seven
   suites used one pair. Median multi-user entry was 2.235 s and idle
   memory was 191.39 MiB. Installed size was 95.89 MiB.
-- [ ] Export and independently verify private media, then publish only
-  `dev/native-rewrite`. Preserve the independently checked `boot-003`.
+- [x] Export and independently verify private media as `boot-004`.
+  Preserve the independently checked `boot-003`.
 
 Physical deployment remains separate. Validate real USB transport and
 signer custody, actual GPU computation and driver isolation, firmware
