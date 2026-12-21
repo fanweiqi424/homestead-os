@@ -99,3 +99,30 @@ during activation. A verified cache object can remain after a failed
 activation. The private Forge journal records intent, qualification and
 completion or failure. Core's receipt and audit remain authoritative if
 storing secondary evidence fails.
+
+## Broker tools
+
+Human callers use `homestead-broker invoke` in the unlocked workspace.
+Pilot selects the same typed actions under the [existing policy](PILOT.md).
+Both permissions default to blocked for Pilot. An owner must explicitly
+delegate each tool and select its mode. The action fingerprint includes
+the exact generation, n and k. These tools have no system mutation verbs.
+The broker denies workspace and accelerator access to both workers.
+Owner digest blocks apply to the pinned archive, source members, adapter,
+SDK manifest and output. The [Pilot schema](../schemas/pilot-v1.json)
+describes the actions. The native validator also checks k ≤ n.
+
+```json
+{"project":"engineering","action":{"tool":"forge_discover","query":"math.binomial"}}
+```
+
+Use the actual active generation string from the reply in the next call.
+
+```json
+{"project":"engineering","action":{"tool":"forge_binomial","generation":"1234567890123456789","n":100,"k":50}}
+```
+
+An active and verified registration is required. The decimal string
+preserves arbitrary precision through JSON. Execution rechecks the
+generation after computing. Stale generations and blocked content
+produce errors. No action accepts a command, path or download URL.

@@ -40,6 +40,18 @@ struct Recipe {
     index_sha256: String,
 }
 impl Recipe {
+    fn screen(&self, rules: &homestead_core::content::Rules) -> Result<()> {
+        rules.allow_digests(
+            [
+                self.archive_sha256.as_str(),
+                self.adapter_sha256.as_str(),
+                self.binary_sha256.as_str(),
+                self.sdk_sha256.as_str(),
+            ]
+            .into_iter()
+            .chain(self.members.values().map(String::as_str)),
+        )
+    }
     fn verify_binary(&self, binary: &[u8]) -> Result<()> {
         if binary.len() as u64 != self.binary_bytes || crypto::hash(binary)? != self.binary_sha256 {
             return fail("forge_binary_pin");
@@ -189,6 +201,19 @@ impl Resolved {
 }
 
 impl Context {
+    fn screen_forge(&self, pin: &Recipe) -> Result<()> {
+        use homestead_core::content::{Rules, POLICY};
+        let file = self.root.join(POLICY.trim_start_matches('/'));
+        // Provisioning creates the policy before activating the first vault.
+        // Losing the policy afterwards must never reset the denylist.
+        if file.try_exists()?
+            || file.is_symlink()
+            || file.with_file_name("volume.luks").try_exists()?
+        {
+            pin.screen(&Rules::load(&file)?)?;
+        }
+        Ok(())
+    }
     fn forge_media(&self) -> Result<PathBuf> {
         let path = self.root.join("run/homestead-sdk");
         if !path.is_dir() || path.canonicalize()? != path {
@@ -317,6 +342,7 @@ impl Context {
                 if archive_sha256 != pin.archive_sha256 || license != pin.license {
                     return fail("approval_mismatch");
                 }
+                self.screen_forge(&pin)?;
                 let _lock = self.lock(Operation::Catalogue)?;
                 let approved = pin.approval(self)?;
                 if !hw.compatible(&approved.manifest) {

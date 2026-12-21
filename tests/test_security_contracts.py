@@ -14,6 +14,20 @@ PIN = "a" * 64
 
 @unittest.skipIf(Draft202012Validator is None, "host-only JSON Schema validation")
 class SecurityContracts(unittest.TestCase):
+    def test_pilot_can_select_reads_and_exact_arithmetic_only(self):
+        pilot = self.validator("pilot")
+        generation = "1"*19
+        read = dict(tool="forge_discover",query="math.binomial")
+        run = dict(tool="forge_binomial",generation=generation,n=1024,k=512)
+        pilot.validate(read)
+        pilot.validate(run)
+        pilot.validate(dict(schema=1,project="p",goal="choose",tools=["forge_discover","forge_binomial"]))
+        for invalid in (read | {"query":".."}, read | {"query":"abc\n"},
+                        run | {"generation":"latest"}, run | {"n":4097}, run | {"n":True},
+                        run | {"k":-1}, run | {"path":"gcc"}, run | {"approved":True},
+                        dict(tool="forge_integrate"), dict(tool="forge_cancel")):
+            self.assertFalse(pilot.is_valid(invalid))
+
     def test_forge_owner_requests_and_non_delegable_publication(self):
         contract = self.validator("forge")
         recipe = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())

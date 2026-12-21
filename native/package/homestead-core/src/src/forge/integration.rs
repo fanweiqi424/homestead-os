@@ -192,6 +192,7 @@ impl Context {
             return fail("invalid_job");
         }
         let budget = budget(limits)?;
+        self.screen_forge(pin)?;
         let _lock = self.lock(Operation::Components)?;
         let plan = self.resolve_forge(pin, hw)?;
         if plan.fingerprint(pin)? != expected {
@@ -230,6 +231,7 @@ impl Context {
         }
         let outcome = (|| -> Result<Value> {
             let (binary, mut report) = job.qualify(self, &plan, pin)?;
+            self.screen_forge(pin)?;
             journal.event(
                 "forge_qualified",
                 &job.state.job,

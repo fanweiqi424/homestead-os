@@ -165,12 +165,64 @@ pub(super) fn validate(data: &[u8], limits: &Limits) -> Result<Value> {
     )
 }
 
+fn tool(pin: &Recipe) -> Result<Value> {
+    use homestead_core::{authority::Action, content::Request};
+    let request: Request = serde_json::from_slice(&private::stdin(131072)?)?;
+    request.call.action.validate()?;
+    let root = PathBuf::from("/");
+    let hw = Hardware::detect(&root)?;
+    let ctx = Context::new(root)?;
+    match request.call.action {
+        Action::ForgeDiscover { query } => ctx.discover(pin, &hw, &query),
+        Action::ForgeBinomial { generation, n, k } => {
+            pin.screen(&request.rules)?;
+            let active = ctx.current(&hw, true)?;
+            if active.receipt.generation != generation {
+                return fail("stale_generation");
+            }
+            if active.plan.capabilities.get(&pin.capability) != Some(&pin.component)
+                || active.receipt.packages.get(&pin.component) != Some(&pin.approval(&ctx)?.digest)
+            {
+                return fail("provider_inactive");
+            }
+            pin.check_source(active.catalogue.package(&pin.source)?, false)?;
+            let path = ctx
+                .state
+                .join("generations")
+                .join(&generation)
+                .join("tree/bin/gmp-binomial");
+            // Execute an exact, private copy. Never follow the mutable current
+            // link from a registry lookup to a subsequent exec.
+            prepare(pin, &read_file(&path, pin.binary_bytes)?)?;
+            let start = Instant::now();
+            let result = calculate(n, k, 1)?;
+            let elapsed_ns = start.elapsed().as_nanos() as u64;
+            if ctx.current(&hw, false)?.receipt.generation != generation {
+                return fail("stale_generation");
+            }
+            Ok(
+                json!({"generation":generation,"component":pin.component,"n":n,"k":k,
+                "decimal":result,"elapsed_ns":elapsed_ns,"peak_bytes":Limits::peak_bytes()?}),
+            )
+        }
+        _ => fail("invalid_action"),
+    }
+}
+
 fn dispatch(phase: &str) -> Result<()> {
     isolated()?;
     let pin = Recipe::load()?;
     match phase {
         "build" => compile(&pin),
         "test" => test(&pin),
+        "tool" => {
+            let result = match tool(&pin) {
+                Ok(data) => json!({"ok":true,"data":data}),
+                Err(e) => json!({"ok":false,"error":homestead_core::code(e.as_ref())}),
+            };
+            serde_json::to_writer(std::io::stdout(), &result)?;
+            Ok(())
+        }
         _ => fail("invalid_worker"),
     }
 }

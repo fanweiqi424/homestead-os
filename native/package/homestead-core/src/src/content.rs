@@ -59,6 +59,16 @@ impl Rules {
         }
         Ok(self.blocked.len())
     }
+    pub fn allow_digests<'a>(&self, digests: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        self.validate()?;
+        if digests
+            .into_iter()
+            .any(|id| !private::digest(id) || self.blocked.contains(id))
+        {
+            return fail("blocked_digest");
+        }
+        Ok(())
+    }
     pub fn screen(&self, name: &str, data: &[u8]) -> Result<String> {
         self.validate()?;
         if !authority::document(name) || data.is_empty() || data.len() > 16384 {

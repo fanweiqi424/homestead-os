@@ -427,6 +427,7 @@ fn run_tool(
     project: &str,
     action: &Action,
     task: Option<&str>,
+    limits: Option<&Plan>,
     guard: impl FnMut() -> Result<()>,
 ) -> Result<Value> {
     action.validate()?;
@@ -436,7 +437,32 @@ fn run_tool(
     let rules = content::Rules::load(Path::new(content::POLICY))?;
     let input =
         serde_json::to_vec(&json!({"call":{"project":project,"action":action},"rules":rules}))?;
-    let data = sandbox::run(task, Role::Tool, input, guard)?;
+    let data = if matches!(
+        action,
+        Action::ForgeDiscover { .. } | Action::ForgeBinomial { .. }
+    ) {
+        // The model's device grant and the workspace worker's filesystem
+        // access do not cross into a computation. Respect any tighter budget.
+        let mut bound = homestead_core::resources::Limits {
+            cpu_percent: 25,
+            memory_mib: 128,
+            reserve_mib: 512,
+            tasks: 8,
+            runtime_seconds: 15,
+            render: None,
+        }
+        .plan()?;
+        bound.cpu_quota = bound.cpu_quota.min(100);
+        if let Some(plan) = limits {
+            bound.cpu_quota = bound.cpu_quota.min(plan.cpu_quota);
+            bound.memory_mib = bound.memory_mib.min(plan.memory_mib);
+            bound.tasks = bound.tasks.min(plan.tasks);
+            bound.runtime_seconds = bound.runtime_seconds.min(plan.runtime_seconds);
+        }
+        sandbox::run_with(task, Role::ForgeTool, input, &bound, guard)?
+    } else {
+        sandbox::run(task, Role::Tool, input, guard)?
+    };
     let result: Value = serde_json::from_slice(&data)?;
     if !result["ok"].is_boolean() || (result["ok"] == true && !result["data"].is_object()) {
         return fail("invalid_tool_result");
@@ -596,7 +622,7 @@ fn drive(s: &mut State, journal: &mut Journal) -> Result<()> {
             save(s)?;
             journal.event("intent", &s.id, op.as_bytes())?;
             guard.prove(&op)?;
-            let result = run_tool(&s.task.project, action, Some(&s.id), || {
+            let result = run_tool(&s.task.project, action, Some(&s.id), Some(&plan), || {
                 guard.check()?;
                 if let Some(model) = worker.as_mut() {
                     model.check()?;
@@ -746,7 +772,7 @@ fn run() -> Result<Value> {
             let call: Invocation = serde_json::from_slice(&data)?;
             let mut journal = Journal::open(&root()?.join("owner-audit"))?;
             journal.event("owner_intent", &call.project, &data)?;
-            let result = run_tool(&call.project, &call.action, None, || Ok(()))?;
+            let result = run_tool(&call.project, &call.action, None, None, || Ok(()))?;
             journal.event(
                 outcome(&result, "owner_result"),
                 &call.project,

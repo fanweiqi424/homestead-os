@@ -4,6 +4,12 @@ The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
 ## Phase 5 preflight, 2026-12-21 NZDT
 
+On `9fedf7f` plus the two broker tools, `native-test` passed 38 Rust
+tests and the diagnostic, sanitizer and schema checks. Python ran
+121 cases including 13 skips and 15 reference cases. All ten host
+security contracts passed. The initial host schema rejected the new
+action. It now accepts only the two bounded Forge tool shapes.
+
 On `fb65c23` plus the bounded build, qualification and publication changes,
 the first Rust compile caught a moved plan with a borrowed generation ID.
 Retaining the ID independently fixed it. `native-test` then passed 37 Rust
