@@ -16,16 +16,23 @@ def forge_summary(rows):
     """Pair each broker wall time with its own child execution interval."""
     if len({(r["revision"],r["acceleration"]) for r in rows}) != 1:
         raise ValueError("Forge reports require one build and accelerator")
-    samples = [forge_measurements(r["measurements"]) for r in rows]
+    historical = all("grouped" not in r["measurements"] for r in rows)
+    samples = [forge_measurements(r["measurements"], historical=historical) for r in rows]
     total = [t for m in samples for t in m["total_ns"]]
     direct = [t for m in samples for t in m["direct_ns"]]
     batches = [t for m in samples for t in m["benchmark"]["samples_ns"]]
-    return dict(revision=rows[0]["revision"], acceleration=rows[0]["acceleration"],
+    result = dict(revision=rows[0]["revision"], acceleration=rows[0]["acceleration"],
                 boots=len(rows), calls=len(total), batch_calls=len(batches)*256,
                 broker_ns=describe(total), child_ns=describe(direct),
                 overhead_ns=describe([a-b for a,b in zip(total,direct)]),
                 peak_bytes=describe([v for m in samples for v in m["peaks"]]),
                 batch_ns=describe(batches), cancel_us=describe([m["cancel_us"] for m in samples]))
+    if not historical:
+        result.update(ungrouped_ns=describe([sum(m["total_ns"]) for m in samples]),
+                      grouped_ns=describe([m["grouped"]["total_ns"] for m in samples]),
+                      grouped_peak_bytes=describe([m["grouped"]["peak_bytes"] for m in samples]),
+                      wall_ratio=describe([sum(m["total_ns"])/m["grouped"]["total_ns"] for m in samples]))
+    return result
 
 
 def summary(directory):

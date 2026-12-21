@@ -341,7 +341,8 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
             && found["candidates"][0]["id"] == COMPONENT
             && found["candidates"][0]["status"] == "active",
     )?;
-    let compute = json!({"tool":"forge_binomial","generation":generation,"n":512,"k":256});
+    let pair = json!({"n":512,"k":256});
+    let compute = json!({"tool":"forge_binomial","generation":generation,"inputs":[pair]});
     let mut old = compute.clone();
     old["generation"] = initial["generation"].clone();
     check(
@@ -357,7 +358,12 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         let start = Instant::now();
         let result = security::invoke(compute.clone())?;
         let elapsed = start.elapsed().as_nanos() as u64;
-        let value = result["decimal"].as_str().ok_or("missing_result")?;
+        let value = result["results"][0]["decimal"]
+            .as_str()
+            .ok_or("missing_result")?;
+        if result["results"].as_array().map(Vec::len) != Some(1) {
+            return Err("result_count");
+        }
         if i == 0 {
             reference = value.into();
             continue;
@@ -374,6 +380,40 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         "exact_arithmetic",
         reference.len() == 153 && total_ns.len() == 11,
     )?;
+    let mut grouped = compute.clone();
+    grouped["inputs"] = json!([{"n":0,"k":0},{"n":100,"k":50},{"n":4096,"k":4096}]);
+    check(
+        checks,
+        "ordered_results",
+        security::invoke(grouped.clone())?["results"]
+            == json!([{"n":0,"k":0,"decimal":"1"},{"n":100,"k":50,"decimal":"100891344545564193334812497256"},
+              {"n":4096,"k":4096,"decimal":"1"}]),
+    )?;
+    grouped["inputs"] = json!(vec![pair.clone(); 17]);
+    let bad = json!({"project":"engineering","action":grouped});
+    check(
+        checks,
+        "batch_limit",
+        security::call(TOOLS, &["invoke"], bad.to_string().as_bytes())?["error"]
+            == "invalid_action",
+    )?;
+    // Exactly eleven upstream executions for both measurements. Warm each
+    // request shape once. The worker performs no memoization or deduplication.
+    grouped["inputs"] = json!(vec![pair; 11]);
+    let expected = json!(vec![json!({"n":512,"k":256,"decimal":reference}); 11]);
+    if security::invoke(grouped.clone())?["results"] != expected {
+        return Err("group_warmup");
+    }
+    let start = Instant::now();
+    let result = security::invoke(grouped)?;
+    let group_ns = start.elapsed().as_nanos() as u64;
+    check(
+        checks,
+        "equal_work",
+        result["results"] == expected && result["generation"] == *generation,
+    )?;
+    let grouped = json!({"count":11,"total_ns":group_ns,"direct_ns":result["elapsed_ns"],
+        "peak_bytes":result["peak_bytes"]});
     block(digest, true)?;
     check(
         checks,
@@ -448,6 +488,6 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         "binary_bytes":built["binary_bytes"],"binary_sha256":built["binary_sha256"],
         "archive_sha256":built["archive_sha256"],"added_bytes":built["added_bytes"],
         "store_bytes":[baseline,after_source,after_install],"cancel_us":cancel_us,
-        "result":reference,"total_ns":total_ns,"direct_ns":direct_ns,"peaks":peaks}),
+        "result":reference,"total_ns":total_ns,"direct_ns":direct_ns,"peaks":peaks,"grouped":grouped}),
     )
 }

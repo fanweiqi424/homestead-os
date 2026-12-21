@@ -203,7 +203,8 @@ QA_CHECKS = {
               "compiler_graph", "stale_plan", "limit_refusal", "compiler_isolated", "cancelled",
               "cancel_cleanup", "measured_build", "signed_activation", "sdk_detached", "broker_discovery",
               "generation_binding", "exact_arithmetic", "blocked_provider", "stale_rollback", "rollback",
-              "artifact_reuse", "damaged_artifact", "journal", "healthy"},
+              "artifact_reuse", "damaged_artifact", "journal", "healthy", "ordered_results",
+              "batch_limit", "equal_work"},
     "security": {"firewall_active", "firewall_enforcement", "firewall_repair",
                  "owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit", "account_limit",
                  "human_access", "reserve_protected", "approved_resize", "used_space",
@@ -228,7 +229,7 @@ QA_CHECKS = {
 }
 
 
-def forge_measurements(data):
+def forge_measurements(data, *, historical=False):
     """Recheck work counts and the actual output independently of the guest."""
     pin = FORGE_QA
     def positive(value, limit):
@@ -237,8 +238,18 @@ def forge_measurements(data):
         return isinstance(values, list) and len(values) == count and all(positive(v, limit) for v in values)
     fields = {"build", "benchmark", "result", "cancel_us", "binary_bytes", "binary_sha256",
               "archive_sha256", "added_bytes", "store_bytes", "direct_ns", "total_ns", "peaks"}
+    if not historical:
+        fields.add("grouped")
     if not isinstance(data, dict) or set(data) != fields:
         raise RuntimeError("Missing or unexpected Forge measurements")
+    if not historical:
+        group = data["grouped"]
+        if (not isinstance(group,dict) or set(group) != {"count","total_ns","direct_ns","peak_bytes"}
+                or type(group["count"]) is not int or group["count"] != 11
+                or not positive(group["total_ns"], 30_000_000_000)
+                or not positive(group["direct_ns"], 15_000_000_000)
+                or not positive(group["peak_bytes"], 128 * 2**20) or group["total_ns"] <= group["direct_ns"]):
+            raise RuntimeError("Invalid grouped work counts or timings")
     build, trial, store = data["build"], data["benchmark"], data["store_bytes"]
     fixed = {"cases":6, "errors":0, "n":512, "k":256, "iterations":256}
     if (any(data[k] != pin[k] for k in ("binary_sha256", "archive_sha256", "binary_bytes"))

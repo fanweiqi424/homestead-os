@@ -174,7 +174,7 @@ fn tool(pin: &Recipe) -> Result<Value> {
     let ctx = Context::new(root)?;
     match request.call.action {
         Action::ForgeDiscover { query } => ctx.discover(pin, &hw, &query),
-        Action::ForgeBinomial { generation, n, k } => {
+        Action::ForgeBinomial { generation, inputs } => {
             pin.screen(&request.rules)?;
             let active = ctx.current(&hw, true)?;
             if active.receipt.generation != generation {
@@ -195,15 +195,17 @@ fn tool(pin: &Recipe) -> Result<Value> {
             // link from a registry lookup to a subsequent exec.
             prepare(pin, &read_file(&path, pin.binary_bytes)?)?;
             let start = Instant::now();
-            let result = calculate(n, k, 1)?;
+            let mut results = Vec::with_capacity(inputs.len());
+            for p in inputs {
+                let decimal = calculate(p.n, p.k, 1)?;
+                results.push(json!({"n":p.n,"k":p.k,"decimal":decimal}));
+            }
             let elapsed_ns = start.elapsed().as_nanos() as u64;
             if ctx.current(&hw, false)?.receipt.generation != generation {
                 return fail("stale_generation");
             }
-            Ok(
-                json!({"generation":generation,"component":pin.component,"n":n,"k":k,
-                "decimal":result,"elapsed_ns":elapsed_ns,"peak_bytes":Limits::peak_bytes()?}),
-            )
+            Ok(json!({"generation":generation,"component":pin.component,
+                "results":results,"elapsed_ns":elapsed_ns,"peak_bytes":Limits::peak_bytes()?}))
         }
         _ => fail("invalid_action"),
     }

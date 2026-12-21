@@ -252,6 +252,7 @@ class WorkflowTests(unittest.TestCase):
                        benchmark=dict(cases=6,errors=0,n=512,k=256,iterations=256,
                                       samples_ns=[1000]*7,peak_bytes=8096),
                        result=str(math.comb(512,256)),direct_ns=[10]*11,total_ns=[200]*11,peaks=[4096]*11,
+                       grouped=dict(count=11, total_ns=1000, direct_ns=110, peak_bytes=4096),
                        cancel_us=123,added_bytes=210000,store_bytes=[9000,210000,510000])
         def parse(values):
             payload = dict(suite="forge",passed=True,error=None,measurements=values,
@@ -263,10 +264,12 @@ class WorkflowTests(unittest.TestCase):
         row = dict(revision="0"*64, acceleration="hvf", measurements=metrics)
         report = summarize.forge_summary([row])
         self.assertEqual(report["overhead_ns"]["median"],190)
+        self.assertEqual(report["wall_ratio"]["median"],2.2)
         self.assertEqual((report["batch_calls"],report["calls"]),(1792,11))
         with self.assertRaises(ValueError):
             summarize.forge_summary([row,row | {"acceleration":"tcg"}])
         for change in [dict(result="1"), dict(binary_sha256="f"*64), dict(cancel_us=0),
+                       dict(grouped=metrics["grouped"] | {"count":10}),dict(grouped=None),
                        dict(direct_ns=[250]*11),dict(peaks=[1]*10),dict(total_ns=[True]*11),
                        dict(build=None),dict(benchmark=metrics["benchmark"] | {"errors":1}),
                        dict(benchmark=metrics["benchmark"] | {"samples_ns":[1]*6}),

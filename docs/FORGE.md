@@ -119,10 +119,11 @@ describes the actions. The native validator also checks k ≤ n.
 Use the actual active generation string from the reply in the next call.
 
 ```json
-{"project":"engineering","action":{"tool":"forge_binomial","generation":"1234567890123456789","n":100,"k":50}}
+{"project":"engineering","action":{"tool":"forge_binomial","generation":"1234567890123456789","inputs":[{"n":100,"k":50},{"n":512,"k":256}]}}
 ```
 
-An active and verified registration is required. The decimal string
-preserves arbitrary precision through JSON. Execution rechecks the
+An active and verified registration is required. One to sixteen input
+pairs share the same authorization, sandbox and generation check. The
+ordered results use decimal strings for lossless JSON. Execution rechecks the
 generation after computing. Stale generations and blocked content
 produce errors. No action accepts a command, path or download URL.

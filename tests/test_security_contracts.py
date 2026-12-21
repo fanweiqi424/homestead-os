@@ -18,13 +18,17 @@ class SecurityContracts(unittest.TestCase):
         pilot = self.validator("pilot")
         generation = "1"*19
         read = dict(tool="forge_discover",query="math.binomial")
-        run = dict(tool="forge_binomial",generation=generation,n=1024,k=512)
+        one = dict(n=1024,k=512)
+        run = dict(tool="forge_binomial",generation=generation,inputs=[one])
         pilot.validate(read)
         pilot.validate(run)
+        pilot.validate(run | {"inputs":[one]*16})
         pilot.validate(dict(schema=1,project="p",goal="choose",tools=["forge_discover","forge_binomial"]))
         for invalid in (read | {"query":".."}, read | {"query":"abc\n"},
-                        run | {"generation":"latest"}, run | {"n":4097}, run | {"n":True},
-                        run | {"k":-1}, run | {"path":"gcc"}, run | {"approved":True},
+                        run | {"generation":"latest"}, run | {"inputs":[]}, run | {"inputs":[one]*17},
+                        run | {"inputs":[one | {"n":4097}]}, run | {"inputs":[one | {"n":True}]},
+                        run | {"inputs":[one | {"approved":True}]},run | {"inputs":[one | {"k":-1}]},
+                        run | {"path":"gcc"}, run | {"approved":True},
                         dict(tool="forge_integrate"), dict(tool="forge_cancel")):
             self.assertFalse(pilot.is_valid(invalid))
 

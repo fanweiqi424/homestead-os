@@ -4,6 +4,15 @@ The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
 ## First Forge guest, 2026-12-21 NZDT
 
+`6969253` records the single-input measurement. On the same original
+Forge pair `pilot --timeout 420` passed 38 checks in 58.85 s, virtual
+USB revocation in 166 ms (`vm-1797812684964654000`). The updated native
+interface binds an ordered list of one to sixteen pairs to each approval.
+Its host contract failed initially, then all ten security contracts,
+49 fast checks and the full `native-test` passed (38 Rust cases, 122
+Python cases including 13 skips, 15 reference cases and sanitizer and
+inventory checks). Timings for the grouped calls require the new image.
+
 Local `4321d90` plus the guest harness produced staged input
 `0ac81edc4ca4cb5752883fe7210098466d7eba30e6c6e3f31c4ffa4ff478b078`.
 Ran `build`, `sdk --with-forge` and `forge --timeout 600` with the

@@ -98,6 +98,7 @@ class VerifiedBootTests(unittest.TestCase):
                                        benchmark=dict(cases=6,errors=0,n=512,k=256,iterations=256,
                                                       samples_ns=[1000]*7,peak_bytes=8096),
                                        result=str(math.comb(512,256)), direct_ns=[10]*11, total_ns=[200]*11,
+                                       grouped=dict(count=11, total_ns=1000, direct_ns=110, peak_bytes=4096),
                                        peaks=[4096]*11, cancel_us=123, added_bytes=210000,
                                        store_bytes=[9000,210000,510000])
                         row["measurements"] = metrics
