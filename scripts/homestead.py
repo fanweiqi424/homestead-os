@@ -25,7 +25,7 @@ def inputs(root=ROOT, tests=False, profile="core"):
     if profile not in ("core", "engineering"):
         raise ValueError("Unknown build profile")
     config = root / ("build/core_defconfig" if profile == "core" else "homestead_defconfig")
-    files = [config, root / "build/recipe.json",
+    files = [config, root / "build/recipe.json", root / "docs/knowledge/upstream-catalogue.json",
              root / "scripts/builder.py"]
     if tests or profile == "engineering":
         files.append(root / "scripts/guest_smoke.py")
@@ -81,6 +81,8 @@ def remote(args, action, revision=None, payload=None, run=None):
         command += ["--revision", revision]
     if action == "sdk":
         command += ["--media-revision", hashlib.sha256(payload).hexdigest()]
+        if args.with_forge:
+            command.append("--with-forge")
     if args.key_id and action.startswith("trust-"):
         command += ["--key-id", args.key_id]
     if run:
@@ -125,7 +127,7 @@ def native_test(args):
     if run.returncode:
         raise RuntimeError(f"Native {args.action} failed ({run.returncode})")
     sample = run.stdout
-    if args.action == "sdk-test":
+    if args.action in {"sdk-test", "forge-test"}:
         print(sample.decode().strip())
         return
     if args.action == "lock":
@@ -510,7 +512,7 @@ def verified_test(args, revision):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "verified-boot", "verify-media", *QA_CHECKS])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "verified-boot", "verify-media", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -523,6 +525,7 @@ def main():
     p.add_argument("--generation", type=int, help="Build generation or owner minimum for verify-media")
     p.add_argument("--key-id", help="SHA-256 of a release public key for explicit trust management")
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
+    p.add_argument("--with-forge", action="store_true", help="Include reviewed offline sources on SDK media")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
     if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference"} and args.profile != "core":
@@ -547,6 +550,8 @@ def main():
         p.error("cycle automatically performs three boots")
     if args.sdk and args.action != "smoke":
         p.error("--sdk requires smoke")
+    if args.with_forge and (args.action != "sdk" or args.profile != "core"):
+        p.error("--with-forge requires sdk on Core")
     if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export", "verified-boot", *QA_CHECKS} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
         p.error("--revision requires smoke, benchmark, cycle, export or sdk and a complete input digest")
     if args.action == "verify-media":
@@ -554,7 +559,7 @@ def main():
         manifest = verified_boot.verify(ROOT.parent / ("boot-" + args.boot_id), args.anchor, args.generation)
         print(json.dumps(dict(verified=True, revision=manifest["revision"], generation=manifest["generation"])))
         return
-    if args.action in {"native-test", "fmt", "lock", "sdk-test"}:
+    if args.action in {"native-test", "fmt", "lock", "sdk-test", "forge-test"}:
         return native_test(args)
     if args.action == "test":
         subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=ROOT, check=True)

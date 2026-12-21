@@ -4,6 +4,15 @@ The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
 ## Phase 5 preflight, 2026-12-21 NZDT
 
+Local `7d443f0` records the measurements. For the next increment
+`python3 scripts/homestead.py forge-test --docker-context desktop-linux`
+verified the pinned archive, members and adapter, packaged eight files
+with a temporary key, and reproduced the registered 30,776-byte ELF
+twice with the existing cross compiler. Only libc.so.6 is needed.
+The builder never ran the result. The four `test_forge.py` cases,
+two `test_release.py` cases, `tools/dev/check.py` and the knowledge
+check passed. See [source selection](FORGE.md) for the pin and limits.
+
 `git status --short --branch`, `git log -5 --oneline --decorate` and
 `git rev-parse HEAD v0.2.0-vm^{commit} v0.1.0-baseline^{commit}` confirmed
 `dev/native-rewrite` and the VM tag at `7aa9758`, baseline `0063c79`,

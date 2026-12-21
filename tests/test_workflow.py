@@ -54,6 +54,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual((Path(tmp) / "homestead_defconfig").read_bytes(), (ROOT / "build/core_defconfig").read_bytes())
             self.assertTrue((Path(tmp) / "native/package/homestead-hardware/src/main.rs").is_file())
             self.assertFalse((Path(tmp) / "AGENTS.md").exists())
+            self.assertEqual([p.name for p in (Path(tmp) / "docs").rglob("*") if p.is_file()],
+                             ["upstream-catalogue.json"])
             self.assertFalse((Path(tmp) / ".git").exists())
 
     def test_minimal_build_is_independent_of_optional_sdk_and_engineering(self):

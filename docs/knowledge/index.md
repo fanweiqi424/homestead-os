@@ -13,6 +13,7 @@ points to the current sources. An observation in a VM applies only to that VM.
 | Where did validation fail? | [Known defects and reproducers](issues.md) |
 | What development practices were reviewed? | [Source review](sources.md) and [pins](upstream.lock.json) |
 | Which local runtime sources were checked? | [Phase 3–4 dependencies](phase4-sources.md) |
+| How does Forge qualify components? | [Source selection, owner and Pilot interfaces](../FORGE.md) |
 | What can the separate Human profile reuse? | [Local package decision and storage plan](human.md), [upstream catalogue](upstream-catalogue.md) |
 
 ## Security constraints
@@ -20,7 +21,7 @@ points to the current sources. An observation in a VM applies only to that VM.
 The owner's instructions govern permissions. Keep private media and secrets
 out of Git. Use the existing non-root builder and disposable offline VMs.
 No operation here authorizes physical devices, host disk changes, private
-key changes, paid calls, merging or expansion beyond Phase 4.
+key changes, paid calls, merging or expansion beyond Phase 5.
 
 The [broker](../../native/package/homestead-core/src/src/bin/homestead-broker.rs)
 owns delegation. A [Covenant proof](../../native/package/homestead-core/src/src/authority/covenant.rs)

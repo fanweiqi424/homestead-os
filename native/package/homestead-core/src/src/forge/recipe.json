@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "component": "gmp-binomial@6.3.0",
+  "capability": "math.binomial",
+  "source": "mini-gmp-source@6.3.0",
+  "project": "GMP",
+  "homepage": "https://gmplib.org/",
+  "archive_url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+  "archive_bytes": 2094196,
+  "archive_sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+  "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+  "members": {
+    "COPYING.LESSERv3": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+    "COPYINGv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "COPYINGv3": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
+    "mini-gmp/mini-gmp.c": "378a9731eb6fd69b93fa074172f79be4089c813365613e414f4da4923dcbda52",
+    "mini-gmp/mini-gmp.h": "54ec9383fdf6103a0e22bde2663ca8eb420338015839b663e0eccee103afae99",
+    "mini-gmp/README": "ea2f6c327b3c567d40deacedda546e8daca5ebd651d61a2ed6e9eb8318fe7f37"
+  },
+  "adapter_sha256": "92be62cff16166e0629858a58a451f80eede0655fb7b4296db9aed3371235ccb",
+  "sdk": "native-development@1.0.0",
+  "sdk_sha256": "81260cdb370f686ce89d678df6077d3d1b7d196dbe1bda9ea6818254ff75cbcd",
+  "flags": [
+    "-std=c11",
+    "-O2",
+    "-march=core2",
+    "-fno-strict-aliasing",
+    "-fPIE",
+    "-pie",
+    "-ffunction-sections",
+    "-fdata-sections",
+    "-fstack-protector-strong",
+    "-D_FORTIFY_SOURCE=2",
+    "-Wl,--gc-sections,-z,noexecstack,-z,relro,-z,now,--build-id=none",
+    "-s"
+  ],
+  "binary_sha256": "f4473ba95c66b4ccd93c124edf826933a7c1c9c629fcf737f0a4b0862a3825fa",
+  "binary_bytes": 30776,
+  "index_sha256": "a5fd674332de139c1d97d727d63f49b619ae72795b64838a45ca87bf50f9ab57"
+}

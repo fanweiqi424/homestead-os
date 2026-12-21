@@ -8,9 +8,10 @@ media, all earlier checkpoints, authentication and release trust.
 
 1. [x] Verify the checkout, boot-004, non-root builder and pinned source tree.
 2. [x] Measure the unchanged Core pair, including signed capability queries.
-3. [ ] Project the upstream catalogue into discovery. Review, pin and package
+3. [x] Project the upstream catalogue into metadata. Review, pin and package
    the small GMP source subset with licenses and an exact SDK dependency.
-4. [ ] Compile in a bounded offline guest worker. Verify the binary, check
+4. [ ] Rank and resolve candidates. Compile in a bounded offline guest worker.
+   Verify the binary, check
    independent integer results and measure throughput before activating it.
 5. [ ] Exercise typed owner and Pilot calls, cancellation, refusal paths,
    component reuse and rollback in QEMU.

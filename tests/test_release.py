@@ -37,6 +37,10 @@ class BuildReleaseTests(unittest.TestCase):
         self.assertFalse(list(target.rglob("*.key")))
         self.assertFalse(list(target.rglob("*fixture*")))
         self.assertFalse(list(build.rglob("*.ext2")))
+        self.assertFalse(list(target.rglob("mini-gmp.c")))
+        self.assertFalse(list(target.rglob("gmp-binomial")))
+        self.assertTrue((base / "forge/manifests/gmp-binomial@6.3.0.sig").is_file())
+        self.assertFalse((base / "catalogue/manifests/gmp-binomial@6.3.0.sig").exists())
         return base
 
     @staticmethod

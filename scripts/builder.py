@@ -119,7 +119,7 @@ def unpack_inputs(data, destination):
         seen = set()
         for m in members:
             p = PurePosixPath(m.name)
-            allowed = (m.name == "homestead_defconfig" or
+            allowed = (m.name in {"homestead_defconfig", "docs/knowledge/upstream-catalogue.json"} or
                        p.parts[0] in {"homestead-overlay", "homestead-kernel", "build", "scripts", "native"})
             if (not m.isfile() or p.is_absolute() or ".." in p.parts or
                     any(x in FORBIDDEN for x in p.parts) or not allowed or
@@ -232,6 +232,7 @@ def main():
     parser.add_argument("--run")
     parser.add_argument("--key-id")
     parser.add_argument("--media-revision")
+    parser.add_argument("--with-forge", action="store_true")
     parser.add_argument("--recipe", required=True)
     args = parser.parse_args()
     if os.getuid() == 0:
@@ -459,13 +460,19 @@ def main():
                 build = source / "output/build/homestead-core-0.1.0"
                 hardware = stage / "native/package/homestead-hardware/src"
                 os.environ["PATH"] = f"{output}/host/bin:" + os.environ["PATH"]
-                make_media(output / "host", output / "target", build, key, scratch, hardware)
+                addon = None
+                if args.with_forge:
+                    from forge_media import source_bundle
+                    def addon(path):
+                        source_bundle(workspace / "downloads", source, path, key)
+                make_media(output / "host", output / "target", build, key, scratch, hardware, addon)
                 image = scratch / "native-sdk.ext2"
-                record.update(sdk_sha256=digest(image), sdk_revision=args.media_revision)
+                record.update(sdk_sha256=digest(image), sdk_revision=args.media_revision,
+                              sdk_forge=args.with_forge)
                 image.replace(images / image.name)
                 (scratch / "record").write_text(json.dumps(record, indent=2) + "\n")
                 (scratch / "record").replace(work / "last-build.json")
-            print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256")}))
+            print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256", "sdk_forge")}))
             return
         if args.action in {"test-image", "pilot-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "export"}:
             record = json.loads((work / "last-build.json").read_text())

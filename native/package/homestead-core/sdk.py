@@ -140,11 +140,13 @@ if __name__ == "__main__":
     check_relocation(*map(Path, sys.argv[1:]))
 
 
-def make_media(host, target, build, key, scratch, hardware):
+def make_media(host, target, build, key, scratch, hardware, addon=None):
     """Separate read-only SDK media and the sources used for guest self-build tests."""
     output = scratch / "sdk-media"
     output.mkdir()
     assemble_sdk(host, target, output, key)
+    if addon is not None:
+        addon(output / "forge")
     with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         package(output, key, dict(name="native-cmake", version=CMAKE_COMPONENT, kind="toolchain",
                 capabilities=["build.cmake", "build.ctest"], dependencies=["native-development@1.0.0"]),

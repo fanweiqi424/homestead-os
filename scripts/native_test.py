@@ -26,6 +26,11 @@ def main():
                 raise ValueError("Only regular test sources allowed")
             archive.extractall(filter="data")
         core = Path("native/package/homestead-core/src")
+        if sys.argv[2] == "forge-test":
+            sys.path.insert(0, str(core.parent))
+            from forge_media import check_reference
+            check_reference(output.parents[1] / "downloads", output.parent, Path(tmp))
+            return
         if sys.argv[2] == "sdk-test":
             subprocess.run(["python3", core.parent / "sdk.py", host, output / "target"], check=True)
             return
