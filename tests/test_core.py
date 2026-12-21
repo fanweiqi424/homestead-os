@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "native/package/homestead-core"))
 import bundle
+import forge_media
 import trust
 
 
@@ -68,6 +69,60 @@ class CoreFixture(unittest.TestCase):
             src.write_bytes(data)
             entries.append((dest, src, dest.startswith(("bin/", "services/"))))
         return bundle.package(directory or self.cat, self.key, metadata, entries)
+
+
+class ForgeTests(CoreFixture):
+    def setUp(self):
+        super().setUp()
+        self.pin = forge_media.PIN
+        forge_media.install_metadata(self.base / "forge", self.key)
+        self.add("exact", capabilities=["math.other"])
+        self.add("future", capabilities=["math.vector"], cpu_flags=["avx512f"])
+        self.add("broken", capabilities=["math.absent"], dependencies=["missing@1.0.0"])
+        self.call("first-boot")
+
+    def forge(self, op, error=None, **fields):
+        result = subprocess.run([self.binary, "--fixture", str(self.root), "forge"],
+                                input=json.dumps(dict(schema=1,action=dict(op=op,**fields))),
+                                capture_output=True, text=True, timeout=30)
+        value = json.loads(result.stdout)
+        self.assertEqual((result.returncode, result.stderr), (int(error is not None), ""))
+        self.assertEqual(value.get("error"), error, value)
+        return value.get("data")
+
+    def test_discovery_checks_resolution_and_active_registry(self):
+        self.call("install", "exact")
+        results = self.forge("discover", query="math.")["candidates"]
+        self.assertEqual((results[0]["id"],results[0]["status"]), ("exact@1.0.0","active"))
+        by_id = {r["id"]: r for r in results}
+        self.assertEqual(by_id["future@1.0.0"]["status"], "incompatible_hardware")
+        self.assertEqual(by_id["broken@1.0.0"]["status"], "missing_dependency")
+        self.assertEqual(by_id[self.pin["component"]]["status"], "source_required")
+        self.assertEqual(self.forge("discover", query="FFT")["candidates"][0]["status"], "review_required")
+        self.forge("plan", component=self.pin["component"], error="source_required")
+        self.forge("discover", query="../", error="invalid_query")
+        self.forge("discover", query="gmp", owner=True, error="invalid_forge_request")
+        self.forge("plan", component="exact@1.0.0", error="unreviewed_component")
+
+    def test_catalogue_and_approval_cannot_be_swapped(self):
+        path = self.base / "forge/upstreams.json"
+        path.write_bytes(b"[]")
+        self.forge("discover", query="GMP", error="upstream_index")
+        path.write_bytes(forge_media.index())
+        (self.base / "forge/manifests" / (self.pin["component"] + ".sig")).write_bytes(b"!" * 64)
+        self.forge("discover", query="GMP", error="invalid_signature")
+
+    def test_even_signed_unreviewed_input_cannot_be_acquired(self):
+        media = self.root / "run/homestead-sdk/forge"
+        self.add("mini-gmp-source", "6.3.0", {"share/forge/gmp/COPYINGv2":b"substitute"},
+                 directory=media, kind="library", capabilities=["source.mini-gmp"])
+        args = {k:self.pin[k] for k in ("component","archive_sha256","license")}
+        before = self.call("capabilities")
+        for key in ("archive_sha256","license"):
+            self.forge("acquire", **(args | {key:"changed"}), error="approval_mismatch")
+        self.forge("acquire", **args, error="source_pin")
+        self.assertEqual(before, self.call("capabilities"))
+        self.assertNotIn("source.mini-gmp", self.call("providers")["providers"])
 
 
 class ReleaseTrustTests(CoreFixture):

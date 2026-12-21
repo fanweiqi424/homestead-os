@@ -155,6 +155,14 @@ pub fn document(s: &str) -> bool {
         .is_some_and(|(base, ext)| name(base) && matches!(ext, "txt" | "csv" | "json"))
 }
 
+pub fn search_query(s: &str) -> bool {
+    (2..=64).contains(&s.len())
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.trim() == s
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" +._-@".contains(&b))
+}
+
 fn text(s: &str, limit: usize) -> bool {
     !s.is_empty()
         && s.len() <= limit

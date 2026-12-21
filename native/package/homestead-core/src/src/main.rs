@@ -1,6 +1,7 @@
 //! Offline Homestead component manager. All commands return a single JSON object.
 mod auth;
 mod catalogue;
+mod forge;
 use homestead_core::crypto;
 mod hardware;
 mod managed;
@@ -173,6 +174,7 @@ fn run(mut args: Vec<String>) -> Result<Value> {
         Err(error) => return Err(error),
     };
     match action.as_str() {
+        "forge" if args.is_empty() => return ctx.forge(&hw),
         "first-boot" if args.is_empty() => return ctx.first_boot(&hw),
         "profile" => return ctx.profile(&args, &hw),
         "config" => return ctx.config(&args, &hw),

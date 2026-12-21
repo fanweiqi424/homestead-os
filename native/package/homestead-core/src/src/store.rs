@@ -275,6 +275,15 @@ impl Context {
     }
     pub fn import(&self, path: &Path) -> Result<Value> {
         let _lock = self.lock(Operation::Catalogue)?;
+        self.import_locked(path, |_| Ok(()))
+    }
+    // A constrained importer can reject the exact authenticated package set
+    // before any cache write. The caller holds the same store writer lock.
+    pub fn import_locked(
+        &self,
+        path: &Path,
+        check: impl FnOnce(&Catalogue) -> Result<()>,
+    ) -> Result<Value> {
         if !path.is_absolute()
             || path.canonicalize()? != path
             || !fs::symlink_metadata(path.join("manifests"))?.is_dir()
@@ -286,6 +295,7 @@ impl Context {
         if incoming.packages.is_empty() {
             return fail("empty_catalogue");
         }
+        check(&incoming)?;
         let active = self.catalogue()?;
         let parent = self.state.join("catalogue");
         ensure_dir(&parent)?;

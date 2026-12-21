@@ -40,3 +40,31 @@ archive before parsing it, reads only unique regular members by exact path
 and copies only pinned data to generated paths. It runs no install script.
 Core has a signed expected manifest outside the normal catalogue.
 Neither the upstream payload nor the SDK is in the pristine Core image.
+
+## Discovery and acquisition
+
+Pass one bounded JSON request on standard input to `homestead-core forge`.
+It returns Core's versioned single-object envelope. For example,
+
+```json
+{"schema":1,"action":{"op":"discover","query":"math.binomial"}}
+```
+
+The registry and local signed manifests are evaluated against observed
+hardware and the current selection. Discovery considers up to 64 matching
+packages, returns at most 16 results and signals truncation. It prefers
+active providers, then reusable artifacts and reviewed sources. Match
+quality, incremental installed bytes, name and descending version break
+ties. An unrelated signed component still uses the existing owner tools.
+Unreviewed upstreams, failed resolutions and protected system components
+cannot be selected as new Forge installations.
+
+The owner mounts the detached SDK at `/run/homestead-sdk` read-only with
+`nodev,nosuid,noexec`. The `acquire` action requires the exact `component`,
+`archive_sha256` and `license` from discovery. It admits one signed
+source component. Every path and digest must match the reviewed set,
+including all licenses. Core verifies length and content on import.
+Repeat acquisition rechecks the cached bytes. A `plan` request with
+`component` reports the current generation and separate build and runtime
+dependency graphs. It checks the compiler manifest against the same SDK
+pin used by the media generator. No compiler is added to the runtime graph.

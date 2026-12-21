@@ -1,0 +1,289 @@
+//! Reviewed native recipes only. An upstream hit never authorizes executable code.
+mod discovery;
+use crate::{
+    auth::Operation,
+    catalogue::{Catalogue, Hardware, Manifest, Names, Package, Plan},
+    crypto, fail, read_file,
+    store::{Active, Selection},
+    Context, Result,
+};
+use homestead_core::private;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, fs, path::PathBuf};
+
+const RECIPE: &[u8] = include_bytes!("forge/recipe.json");
+const PREFIX: &str = "share/forge/gmp/";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Recipe {
+    schema: u8,
+    component: String,
+    source: String,
+    capability: String,
+    project: String,
+    homepage: String,
+    archive_url: String,
+    archive_bytes: u64,
+    archive_sha256: String,
+    license: String,
+    members: BTreeMap<String, String>,
+    adapter_sha256: String,
+    sdk: String,
+    sdk_sha256: String,
+    flags: Vec<String>,
+    binary_sha256: String,
+    binary_bytes: u64,
+    index_sha256: String,
+}
+impl Recipe {
+    fn load() -> Result<Self> {
+        Ok(serde_json::from_slice(RECIPE)?)
+    }
+    fn select(&self, component: &str) -> Result<()> {
+        if component != self.component {
+            return fail("unreviewed_component");
+        }
+        Ok(())
+    }
+    fn approval(&self, ctx: &Context) -> Result<Package> {
+        let mut approved = Catalogue::default();
+        approved.load(&ctx.base.join("forge"), &ctx.keys)?;
+        let p = approved
+            .packages
+            .remove(&self.component)
+            .ok_or("missing_approval")?;
+        let m = &p.manifest;
+        if !approved.packages.is_empty()
+            || !plain(m)
+            || m.kind != "tool"
+            || m.capabilities != [self.capability.as_str()]
+            || m.dependencies != [self.source.as_str()]
+            || m.cpu_flags != ["sse2"]
+            || m.files.len() != 1
+            || m.files[0].path != "bin/gmp-binomial"
+            || !m.files[0].executable
+            || m.files[0].sha256 != self.binary_sha256
+            || m.files[0].size != self.binary_bytes
+        {
+            return fail("approval_mismatch");
+        }
+        Ok(p)
+    }
+    // The detached signature authenticates the manifest. The independent
+    // recipe also binds source paths, notices and adapter to this exact job.
+    fn check_source(&self, p: &Package, payloads: bool) -> Result<()> {
+        let m = &p.manifest;
+        if m.id() != self.source
+            || !plain(m)
+            || m.kind != "library"
+            || m.capabilities != ["source.mini-gmp"]
+            || !m.dependencies.is_empty()
+            || !m.cpu_flags.is_empty()
+            || m.files.len() != self.members.len() + 2
+        {
+            return fail("source_pin");
+        }
+        let mut expected = self.members.clone();
+        expected.insert("mini-gmp/binomial.c".into(), self.adapter_sha256.clone());
+        expected.insert("recipe.json".into(), crypto::hash(RECIPE)?);
+        for file in &m.files {
+            let key = file.path.strip_prefix(PREFIX).ok_or("source_pin")?;
+            if file.executable
+                || !(1..=131072).contains(&file.size)
+                || expected.remove(key).as_ref() != Some(&file.sha256)
+            {
+                return fail("source_pin");
+            }
+            if payloads {
+                let bytes = read_file(&p.source.join("objects").join(&file.sha256), file.size)?;
+                if bytes.len() as u64 != file.size || crypto::hash(&bytes)? != file.sha256 {
+                    return fail("source_integrity");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn plain(m: &Manifest) -> bool {
+    m.pci_ids.is_empty() && m.kernel.is_none() && m.modules.is_empty() && m.settings.is_empty()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    schema: u8,
+    action: RequestAction,
+}
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum RequestAction {
+    Discover {
+        query: String,
+    },
+    Plan {
+        component: String,
+    },
+    Acquire {
+        component: String,
+        archive_sha256: String,
+        license: String,
+    },
+}
+
+// Build inputs are a distinct graph. Never install the compiler or change
+// the active selection in order to run a build.
+struct Resolved {
+    cat: Catalogue,
+    active: Active,
+    selection: Selection,
+    runtime: Plan,
+    build: Option<Plan>,
+    reuse: bool,
+}
+impl Resolved {
+    fn report(&self, pin: &Recipe) -> Value {
+        json!({"component":pin.component,"generation":self.active.receipt.generation,
+            "license":pin.license,"archive_sha256":pin.archive_sha256,
+            "binary_sha256":pin.binary_sha256,"source":pin.source,
+            "runtime":self.runtime,"build":self.build,"reuse":self.reuse,
+            "roots":self.selection.roots,"signed_packages":self.cat.packages.len()})
+    }
+}
+
+impl Context {
+    fn forge_media(&self) -> Result<PathBuf> {
+        let path = self.root.join("run/homestead-sdk");
+        if !path.is_dir() || path.canonicalize()? != path {
+            return fail("media_required");
+        }
+        #[cfg(not(feature = "fixture"))]
+        {
+            let mounts = fs::read_to_string("/proc/self/mountinfo")?;
+            let valid = mounts.lines().any(|line| {
+                let fields: Vec<_> = line.split_ascii_whitespace().collect();
+                fields.get(4) == Some(&"/run/homestead-sdk")
+                    && fields.get(5).is_some_and(|options| {
+                        ["ro", "nodev", "nosuid", "noexec"]
+                            .iter()
+                            .all(|v| options.split(',').any(|o| o == *v))
+                    })
+            });
+            if !valid {
+                return fail("unsafe_media");
+            }
+        }
+        Ok(path)
+    }
+    fn resolve_forge(&self, pin: &Recipe, hw: &Hardware) -> Result<Resolved> {
+        let mut cat = self.catalogue()?;
+        let active = self.current(hw, true)?;
+        let approved = pin.approval(self)?;
+        pin.check_source(
+            cat.packages.get(&pin.source).ok_or("source_required")?,
+            true,
+        )?;
+        let reuse = if let Some(cached) = cat.packages.get(&pin.component) {
+            if cached.digest != approved.digest {
+                return fail("approval_mismatch");
+            }
+            true
+        } else {
+            cat.packages.insert(pin.component.clone(), approved);
+            false
+        };
+        let mut selection = active.receipt.selection.clone();
+        selection.roots.insert(pin.component.clone());
+        let runtime = cat.resolve(selection.roots.clone(), hw)?;
+        selection.check_profile(&runtime, &cat, hw)?;
+        // Existing roots, their dependencies and bindings must not drift.
+        for (id, digest) in &active.receipt.packages {
+            if &cat.package(id)?.digest != digest {
+                return fail("manifest_changed");
+            }
+        }
+        let build = if reuse {
+            None
+        } else {
+            if !cat.packages.contains_key(&pin.sdk) {
+                let mut sdk = Catalogue::default();
+                sdk.load(&self.forge_media()?, &self.keys)?;
+                let package = sdk.packages.remove(&pin.sdk).ok_or("missing_compiler")?;
+                cat.packages.insert(pin.sdk.clone(), package);
+            }
+            if cat.package(&pin.sdk)?.digest != pin.sdk_sha256 {
+                return fail("compiler_pin");
+            }
+            Some(cat.resolve(Names::from([pin.sdk.clone(), pin.source.clone()]), hw)?)
+        };
+        Ok(Resolved {
+            cat,
+            active,
+            selection,
+            runtime,
+            build,
+            reuse,
+        })
+    }
+    fn forge_owner(&self) -> Result<()> {
+        crate::auth::mutation(Operation::Components)?;
+        if fs::read_to_string(self.root.join("proc/cmdline"))
+            .or_else(|e| {
+                if cfg!(feature = "fixture") {
+                    Ok(String::new())
+                } else {
+                    Err(e)
+                }
+            })?
+            .split_ascii_whitespace()
+            .any(|s| s == "homestead.recovery=safe")
+        {
+            return fail("safe_recovery");
+        }
+        Ok(())
+    }
+    pub fn forge(&self, hw: &Hardware) -> Result<Value> {
+        let request: Request =
+            serde_json::from_slice(&private::stdin(4096)?).map_err(|_| "invalid_forge_request")?;
+        if request.schema != 1 {
+            return fail("invalid_forge_request");
+        }
+        let pin = Recipe::load()?;
+        match request.action {
+            RequestAction::Discover { query } => self.discover(&pin, hw, &query),
+            RequestAction::Plan { component } => {
+                pin.select(&component)?;
+                Ok(self.resolve_forge(&pin, hw)?.report(&pin))
+            }
+            RequestAction::Acquire {
+                component,
+                archive_sha256,
+                license,
+            } => {
+                self.forge_owner()?;
+                pin.select(&component)?;
+                if archive_sha256 != pin.archive_sha256 || license != pin.license {
+                    return fail("approval_mismatch");
+                }
+                let _lock = self.lock(Operation::Catalogue)?;
+                let approved = pin.approval(self)?;
+                if !hw.compatible(&approved.manifest) {
+                    return fail("incompatible_hardware");
+                }
+                if let Some(p) = self.catalogue()?.packages.get(&pin.source) {
+                    pin.check_source(p, true)?;
+                    return Ok(json!({"source":pin.source,"manifest":p.digest,"cached":true}));
+                }
+                let media = self.forge_media()?.join("forge");
+                let acquired = self.import_locked(&media, |cat| {
+                    if cat.packages.len() != 1 {
+                        return fail("source_pin");
+                    }
+                    pin.check_source(cat.package(&pin.source)?, false)
+                })?;
+                Ok(json!({"source":pin.source,"acquired":acquired,"cached":false}))
+            }
+        }
+    }
+}

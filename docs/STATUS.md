@@ -4,6 +4,14 @@ The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
 ## Phase 5 preflight, 2026-12-21 NZDT
 
+Source packaging landed in `02d24f2`. New native discovery, media and
+approval regressions initially failed against the old command as expected.
+After implementing resolution, `native-test` passed 34 Rust cases,
+C++ ASan/UBSan, the hardware diagnostic and host schema checks, 118
+Python cases including 11 skips, and 15 reference cases. The cases include
+signed but substituted inputs, a changed search index, a corrupt signature,
+missing dependencies, unsupported CPU and refusal of an authority field.
+
 Local `7d443f0` records the measurements. For the next increment
 `python3 scripts/homestead.py forge-test --docker-context desktop-linux`
 verified the pinned archive, members and adapter, packaged eight files
