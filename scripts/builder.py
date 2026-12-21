@@ -225,7 +225,7 @@ def release_image(state, run_id, revision):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "pilot-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "release-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "pilot-image", "bench-image", "sdk-image", "forge-image", "cycle-image", "verity-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
     parser.add_argument("--profile", choices=("core", "engineering"), default="core")
     parser.add_argument("--revision")
@@ -474,7 +474,7 @@ def main():
                 (scratch / "record").replace(work / "last-build.json")
             print(json.dumps({k: record[k] for k in ("revision", "profile", "sdk_revision", "sdk_sha256", "sdk_forge")}))
             return
-        if args.action in {"test-image", "pilot-image", "bench-image", "sdk-image", "cycle-image", "verity-image", "export"}:
+        if args.action in {"test-image", "pilot-image", "bench-image", "sdk-image", "forge-image", "cycle-image", "verity-image", "export"}:
             record = json.loads((work / "last-build.json").read_text())
             if record["revision"] != args.revision:
                 raise ValueError("Build the current inputs before testing")
@@ -485,6 +485,8 @@ def main():
                 print(json.dumps({"directory": str(images), "revision": args.revision,
                                   "profile": args.profile, "images": record["images"]}))
                 return
+            if args.action == "forge-image" and not record.get("sdk_forge"):
+                raise ValueError("Prepare the signed sources with sdk --with-forge first")
             run = state / "test-images" / str(time.time_ns())
             run.mkdir(parents=True)
             (run / "revision").write_text(args.revision)
@@ -516,7 +518,7 @@ def main():
                            source, run / "prepare.log")
                 destination = execute = "/usr/lib/homestead-benchmark"
             media = ["bzImage", "rootfs.ext2"]
-            if args.action == "sdk-image":
+            if args.action in {"sdk-image", "forge-image"}:
                 if not record.get("sdk_sha256") or digest(images / "native-sdk.ext2") != record["sdk_sha256"]:
                     raise ValueError("Missing or modified SDK image")
                 media.append("native-sdk.ext2")
@@ -539,7 +541,7 @@ def main():
                 for path, dest in ((server, "/root/qa-llama-server"), (model, "/root/fixture.gguf")):
                     commands.append(f"write {path} {dest}")
                     verify.append((dest, path))
-            if args.action != "bench-image":
+            if args.action not in {"bench-image", "forge-image"}:
                 provider = build / "qa-provider"
                 if minimal and provider.is_file():
                     commands.append(f"write {provider} /usr/lib/homestead-qa-provider")

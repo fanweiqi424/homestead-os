@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -64,7 +65,7 @@ class VerifiedBootTests(unittest.TestCase):
                 boot.shape({**manifest, **changed}, 4)
 
     @unittest.skipUnless(importlib.util.find_spec("cryptography"), "host-only Ed25519 verification")
-    def test_core_export_requires_external_pin_across_seven_complete_gates(self):
+    def test_core_export_requires_external_pin_across_eight_complete_gates(self):
         host_spec = importlib.util.spec_from_file_location("host", Path(boot.__file__).with_name("homestead.py"))
         host = importlib.util.module_from_spec(host_spec)
         host_spec.loader.exec_module(host)
@@ -72,7 +73,7 @@ class VerifiedBootTests(unittest.TestCase):
         artifacts = root / ".artifacts"
         prepared = dict(revision=self.revision, profile="core", images={
             name:self.hashes[name] for name in ("bzImage", "rootfs.ext2")})
-        suites = {"smoke":1,"cycle":3,"benchmark":3,"sdk":1,"pilot":1,"security":1,"verified-boot":1}
+        suites = {"smoke":1,"cycle":3,"benchmark":3,"sdk":1,"pilot":1,"security":1,"forge":1,"verified-boot":1}
         for suite, runs in suites.items():
             folder = artifacts / ("vm-" + suite)
             folder.mkdir(parents=True)
@@ -91,6 +92,15 @@ class VerifiedBootTests(unittest.TestCase):
                                                 first_ms=300, resume_ms=200)
                     elif suite == "security":
                         row.update(first_bytes=64*2**20, two_bytes=68*2**20)
+                    elif suite == "forge":
+                        metrics = {k:host.FORGE_QA[k] for k in ("binary_sha256","archive_sha256","binary_bytes")}
+                        metrics.update(build=dict(peak_bytes=65536,elapsed_us=500,staged_bytes=1000000),
+                                       benchmark=dict(cases=6,errors=0,n=512,k=256,iterations=256,
+                                                      samples_ns=[1000]*7,peak_bytes=8096),
+                                       result=str(math.comb(512,256)), direct_ns=[10]*11, total_ns=[200]*11,
+                                       peaks=[4096]*11, cancel_us=123, added_bytes=210000,
+                                       store_bytes=[9000,210000,510000])
+                        row["measurements"] = metrics
                 elif suite == "cycle":
                     row["phase"] = str(i)
                     row["workspace"] = ("sealed","reopened_interrupted","repaired_damaged_restored")[i-1]
@@ -124,6 +134,8 @@ class VerifiedBootTests(unittest.TestCase):
                 ("pilot", "report.json", lambda r: r.update(virtual_usb_ms=3000)),
                 ("security", "report.json", lambda r: r["checks"].pop("checkpoint_gc_integrity")),
                 ("security", "report.json", lambda r: r.update(two_bytes=r["first_bytes"])),
+                ("forge", "report.json", lambda r: r["measurements"].update(result="0")),
+                ("forge", "report.json", lambda r: r["checks"].pop("compiler_isolated")),
                 ("cycle", "report-3.json", lambda r: r.update(workspace="restored")),
             ]:
                 path = artifacts / ("vm-" + suite) / filename

@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -19,6 +20,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 PILOT_QA = json.loads((ROOT / "build/recipe.json").read_bytes())["pilot_qa"]
+FORGE_QA = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())
 
 
 def inputs(root=ROOT, tests=False, profile="core"):
@@ -161,8 +163,9 @@ def qemu_command(directory, accel, sdk=False, cycle=0, suite=None, encrypted=Fal
             cmd[cmd.index("-append") + 1] += " homestead.encrypted-cycle=1"
         if cycle == 3:
             cmd[cmd.index("-append") + 1] += " homestead.recovery=safe"
-    if sdk:
-        cmd[cmd.index("-append") + 1] += " homestead.sdk=1"
+    if sdk or suite == "forge":
+        if sdk:
+            cmd[cmd.index("-append") + 1] += " homestead.sdk=1"
         cmd.extend(["-drive", f"file={directory / 'native-sdk.ext2'},if=virtio,format=raw,readonly=on"])
     return cmd
 
@@ -195,6 +198,12 @@ EXPECTED_SMOKE_CHECKS |= {"hardware_diagnostics", "hardware_storage_metadata", "
 SDK_CHECKS = {"sdk_install", "sdk_import", "sdk_rebuild", "sdk_detached", "sdk_shared_payload", "sdk_restored"}
 
 QA_CHECKS = {
+    "forge": {"offline_core", "catalogue_ranking", "owner_required", "locked_broker", "license_pin",
+              "provenance_pin", "source_integrity", "blocked_source", "signed_acquisition",
+              "compiler_graph", "stale_plan", "limit_refusal", "compiler_isolated", "cancelled",
+              "cancel_cleanup", "measured_build", "signed_activation", "sdk_detached", "broker_discovery",
+              "generation_binding", "exact_arithmetic", "blocked_provider", "stale_rollback", "rollback",
+              "artifact_reuse", "damaged_artifact", "journal", "healthy"},
     "security": {"firewall_active", "firewall_enforcement", "firewall_repair",
                  "owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit", "account_limit",
                  "human_access", "reserve_protected", "approved_resize", "used_space",
@@ -219,6 +228,41 @@ QA_CHECKS = {
 }
 
 
+def forge_measurements(data):
+    """Recheck work counts and the actual output independently of the guest."""
+    pin = FORGE_QA
+    def positive(value, limit):
+        return type(value) is int and 0 < value <= limit
+    def samples(values, count, limit):
+        return isinstance(values, list) and len(values) == count and all(positive(v, limit) for v in values)
+    fields = {"build", "benchmark", "result", "cancel_us", "binary_bytes", "binary_sha256",
+              "archive_sha256", "added_bytes", "store_bytes", "direct_ns", "total_ns", "peaks"}
+    if not isinstance(data, dict) or set(data) != fields:
+        raise RuntimeError("Missing or unexpected Forge measurements")
+    build, trial, store = data["build"], data["benchmark"], data["store_bytes"]
+    fixed = {"cases":6, "errors":0, "n":512, "k":256, "iterations":256}
+    if (any(data[k] != pin[k] for k in ("binary_sha256", "archive_sha256", "binary_bytes"))
+            or type(data["binary_bytes"]) is not int or data["result"] != str(math.comb(512, 256))
+            or not positive(data["cancel_us"], 4_999_999)
+            or not positive(data["added_bytes"], 2**20) or data["added_bytes"] <= data["binary_bytes"]
+            or not samples(store, 3, 2560 * 2**20) or not store[0] < store[1] < store[2]
+            or not isinstance(build, dict) or set(build) != {"peak_bytes","elapsed_us","staged_bytes"}
+            or not positive(build["peak_bytes"], 256 * 2**20)
+            or not positive(build["elapsed_us"], 90_000_000)
+            or not positive(build["staged_bytes"], 2**30)
+            or not isinstance(trial, dict) or set(trial) != set(fixed) | {"samples_ns", "peak_bytes"}
+            or any(type(trial[k]) is not int or trial[k] != v for k, v in fixed.items())
+            or not positive(trial["peak_bytes"], 256 * 2**20)
+            or not samples(trial["samples_ns"], 7, 90_000_000_000)
+            or sum(trial["samples_ns"]) > 90_000_000_000
+            or not samples(data["direct_ns"], 11, 15_000_000_000)
+            or not samples(data["total_ns"], 11, 30_000_000_000)
+            or not samples(data["peaks"], 11, 128 * 2**20)
+            or not all(d < t for d,t in zip(data["direct_ns"], data["total_ns"]))):
+        raise RuntimeError("Invalid Forge measurements or incorrect numerical result")
+    return data
+
+
 def parse_qa(output, returncode, suite):
     parts = output.split("HOMESTEAD_QA ")
     if len(parts) != 2 or returncode or "Power down" not in parts[1]:
@@ -234,6 +278,8 @@ def parse_qa(output, returncode, suite):
         completed = sorted(k for k in QA_CHECKS[suite] if isinstance(checks, dict) and checks.get(k) is True)
         raise RuntimeError(f"{suite} test failed, codes={codes}, completed={completed}")
     report = dict(suite=suite, checks=checks, passed=True)
+    if suite == "forge":
+        report["measurements"] = forge_measurements(result.get("measurements"))
     if suite == "pilot":
         ms = re.findall(r"HOMESTEAD_REVOKE_MS ([0-9]{1,5})\b", output)
         if len(ms) != 1 or int(ms[0]) >= 3000:
@@ -437,7 +483,7 @@ def evidence(artifacts, prepared, anchor=None, minimum=None):
     if not {"smoke", "cycle", "benchmark"} <= passed.keys():
         raise ValueError("Run smoke, cycle and three benchmark boots on this build before export")
     if prepared["profile"] == "core" and not {"sdk", "verified-boot", *QA_CHECKS} <= passed.keys():
-        raise ValueError("Core export also requires SDK, Pilot, security and verified boot acceptance")
+        raise ValueError("Core export also requires SDK, Pilot, security, Forge and verified boot acceptance")
     return passed
 
 
@@ -595,12 +641,13 @@ def main():
     cycle = args.action == "cycle"
     prepared = (remote(args, "bench-image", revision, (ROOT / "scripts/guest_benchmark.rs").read_bytes())
                 if bench else remote(args, "cycle-image" if cycle else "sdk-image" if args.sdk else
+                                     "forge-image" if args.action == "forge" else
                                      "pilot-image" if args.action == "pilot" else "test-image", revision))
     print("Disposable test image prepared; exporting compressed images", flush=True)
     directory = ROOT / ".artifacts" / ("vm-" + str(time.time_ns()))
     directory.mkdir(parents=True)
     expected_media = {"rootfs.ext2", "bzImage"}
-    if args.sdk:
+    if args.sdk or args.action == "forge":
         expected_media.add("native-sdk.ext2")
     transfer_images(args, prepared, directory, expected_media)
     if cycle:

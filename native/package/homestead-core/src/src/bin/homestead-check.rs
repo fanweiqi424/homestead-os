@@ -1,4 +1,6 @@
 //! Cross-built offline VM acceptance binary. Never installed in the shipping root.
+#[path = "homestead-check/forge.rs"]
+mod forge;
 #[path = "homestead-check/pilot.rs"]
 mod pilot;
 #[path = "homestead-check/recovery.rs"]
@@ -233,7 +235,7 @@ fn main() {
         process::exit(2);
     }
     let cmdline = fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    if let Some(suite @ ("pilot" | "security")) = cmdline
+    if let Some(suite @ ("pilot" | "security" | "forge")) = cmdline
         .split_whitespace()
         .find_map(|s| s.strip_prefix("homestead.suite="))
     {
@@ -247,13 +249,15 @@ fn main() {
             process::exit(security::probe());
         }
         let mut checks = Checks::new();
+        let mut measurements = None;
         let result = match suite {
             "pilot" => pilot::run(&mut checks),
+            "forge" => forge::run(&mut checks).map(|data| measurements = Some(data)),
             _ => security::run(&mut checks),
         };
         println!(
             "HOMESTEAD_QA {}",
-            json!({"suite":suite,"checks":checks,"passed":result.is_ok(),"error":result.err()})
+            json!({"suite":suite,"checks":checks,"passed":result.is_ok(),"error":result.err(),"measurements":measurements})
         );
         let _ = Command::new("systemctl").arg("poweroff").status();
         return;
@@ -453,7 +457,7 @@ fn build_in_guest() -> Result<()> {
     Ok(())
 }
 
-fn sdk(checks: &mut Checks) -> Result<()> {
+fn mount_sdk() -> Result<()> {
     let media = "/run/homestead-sdk";
     fs::create_dir(media).map_err(|_| "sdk_mountpoint")?;
     output(
@@ -468,6 +472,11 @@ fn sdk(checks: &mut Checks) -> Result<()> {
         ],
     )
     .map_err(|_| "sdk_mount")?;
+    Ok(())
+}
+fn sdk(checks: &mut Checks) -> Result<()> {
+    mount_sdk()?;
+    let media = "/run/homestead-sdk";
     let imported = core(&["import", media])?;
     check(checks, "sdk_import", imported["packages"] == 2)?;
     let baseline = core(&["verify"])?["receipt"]["generation"]

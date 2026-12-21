@@ -29,12 +29,14 @@ python3 scripts/homestead.py smoke
 python3 scripts/homestead.py cycle --timeout 480
 python3 scripts/homestead.py pilot --timeout 420
 python3 scripts/homestead.py security --timeout 600
-python3 scripts/homestead.py verified-boot --generation 5 --timeout 360
+python3 scripts/homestead.py verified-boot --generation 6 --timeout 360
 python3 scripts/homestead.py benchmark --runs 3
 
-# Separate SDK validation uses the prepared engineering builder outputs
+# Detached development and Forge validation
 python3 scripts/homestead.py sdk-test
-python3 scripts/homestead.py sdk
+python3 scripts/homestead.py forge-test
+python3 scripts/homestead.py sdk --with-forge
+python3 scripts/homestead.py forge --timeout 600
 python3 scripts/homestead.py smoke --sdk --timeout 1200
 ```
 
@@ -60,7 +62,8 @@ explicit portable fallback. `smoke --timeout 600 --accel tcg` allows slower host
 Use `smoke --revision SHA256` to test the last built staged revision after local
 inputs have changed. The digest must match the recorded successful build.
 
-Sync sends only the defconfig, kernel fragment, overlay, native packages, recipe and required
+Sync sends only the defconfig, kernel fragment, overlay, native packages, recipe,
+the upstream catalogue JSON and required
 builder/test scripts. A deterministic tar SHA256 identifies the input revision.
 The SDK scripts travel only during the separate `sdk` action. Its generator
 digest, image checksum and associated Core build are recorded together.
@@ -126,7 +129,7 @@ The builder records the clean ext4 allocation and checks minimal target files
 for Python interpreters, launchers, bytecode and ELF dependencies. The VM
 runner binds successful evidence to both pristine image digests and the
 profile. Run `smoke`, `cycle` and `benchmark --runs 3` on the same image pair.
-Core additionally requires the SDK, Pilot, security and verified boot
+Core additionally requires the SDK, Pilot, security, Forge and verified boot
 reports for that exact build. The SDK remains separate from the system
 image. The Phase 2 export predates these additional gates.
 
@@ -163,6 +166,17 @@ These offline entries assume a trusted host verifier and kernel handoff.
 They provide no firmware Secure Boot, hardware rollback counter or TPM proof.
 
 ## Native validation
+
+The [Forge check](FORGE.md) uses `sdk --with-forge` for the existing
+compiler package and signed source bundle on a separate read-only disk.
+It uses the cached GMP archive. Ordinary `sdk` does not include this bundle.
+The guest compiles and measures a real component. The host independently
+checks its output with `math.comb`, rejects incomplete timings and
+revalidates those fields at export. Use `python3 scripts/summarize.py
+.artifacts/vm-RUN` for either benchmark or Forge timing distributions.
+Each Forge overhead sample subtracts the worker's timed child process
+from the same broker call. It includes process launch, authorization,
+registry and journal checks and sandbox setup and teardown.
 
 Use `native-test` on this Mac to run the Rust/C++ fixtures with the cached
 Buildroot compiler and a temporary Linux working tree. It requires the native

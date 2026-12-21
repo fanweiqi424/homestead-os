@@ -2,6 +2,34 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## First Forge guest, 2026-12-21 NZDT
+
+Local `4321d90` plus the guest harness produced staged input
+`0ac81edc4ca4cb5752883fe7210098466d7eba30e6c6e3f31c4ffa4ff478b078`.
+Ran `build`, `sdk --with-forge` and `forge --timeout 600` with the
+desktop-linux workflow below, supplying this full revision for both
+media actions. Original kernel, 382 ELF checks, authentication preserved,
+100,995,072 installed bytes. Root SHA-256
+`63905045b5d867f981d0628a819597981c3bd7600ce428d99467f09c646e7572`.
+All 28 checks passed on the first guest in 59.53 s
+(`vm-1797812507630260000`). No simulated provider or component was
+attached. The real compiler ran in the guest with an enforced budget.
+Cancellation during cc1 took 299,102 µs. The successful worker used
+41,742,336 peak bytes and 2,456,507 µs including transient service launch.
+The signed executable matched the independent pin. License substitution,
+digest blocks, rollback, requalification without SDK and cache damage
+were checked. The host matched the 153-digit result to math.comb.
+
+`python3 scripts/summarize.py .artifacts/vm-1797812507630260000`
+reported 11 broker calls with median 203.911 ms, including a 1.092 ms
+median child execution. The paired difference was 202.927 ms. Seven
+256-call batches inside qualification took 15.650–16.223 ms each.
+The two workloads differ. Measure bounded multi-input calls with equal
+work to address high per-request overhead. Host checks passed 29 workflow,
+five boot and 15 reference cases after extending the export gate fixture
+for the eighth suite. The full host discovery ran 67 cases with seven
+skips, and all ten development tooling tests passed.
+
 ## Phase 5 preflight, 2026-12-21 NZDT
 
 On `9fedf7f` plus the two broker tools, `native-test` passed 38 Rust

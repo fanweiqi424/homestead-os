@@ -10,7 +10,7 @@ Start with [project knowledge](docs/knowledge/index.md),
 [development status](DEVELOPMENT_STATUS.md), the [build workflow](docs/BUILD.md)
 and the [test evidence](docs/STATUS.md). This checkout uses a non-root Docker
 builder and disposable offline QEMU images. The commands below cover the
-basic Core checks. Follow the [full workflow](docs/BUILD.md) for the seven
+basic Core checks. Follow the [full workflow](docs/BUILD.md) for the eight
 acceptance suites and verified media. On this workstation append
 `--docker-context desktop-linux` to each builder or VM command.
 
@@ -35,6 +35,7 @@ provides native compilers and build tools independently of Core construction.
 - [Signed components, release trust, services and recovery](docs/CORE.md)
 - [Pilot, resident inference and signed Covenant grants](docs/PILOT.md)
 - [Encrypted storage, security and recovery in the development VM](docs/SECURITY.md)
+- [Forge discovery, verified acquisition and isolated native builds](docs/FORGE.md)
 
 ## Operating boundaries
 

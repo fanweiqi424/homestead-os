@@ -2,6 +2,7 @@ import importlib.util
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import tarfile
 import tempfile
@@ -239,6 +240,40 @@ class WorkflowTests(unittest.TestCase):
             data = (root/"COVENANT.MAN").read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(),digest)
             Ed25519PublicKey.from_public_bytes(bytes.fromhex(signer)).verify((root/"COVENANT.SIG").read_bytes(),data)
+
+    def test_forge_requires_signed_source_media_correct_result_and_complete_timings(self):
+        cmd = host.qemu_command(Path("/vm"), "hvf", suite="forge")
+        self.assertIn("file=/vm/native-sdk.ext2,if=virtio,format=raw,readonly=on", cmd)
+        self.assertIn("homestead.suite=forge", cmd[cmd.index("-append")+1])
+        self.assertEqual(cmd[cmd.index("-nic")+1], "none")
+        pin = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())
+        metrics = {name:pin[name] for name in ("binary_sha256","binary_bytes","archive_sha256")}
+        metrics.update(build=dict(peak_bytes=65536,elapsed_us=500,staged_bytes=1000000),
+                       benchmark=dict(cases=6,errors=0,n=512,k=256,iterations=256,
+                                      samples_ns=[1000]*7,peak_bytes=8096),
+                       result=str(math.comb(512,256)),direct_ns=[10]*11,total_ns=[200]*11,peaks=[4096]*11,
+                       cancel_us=123,added_bytes=210000,store_bytes=[9000,210000,510000])
+        def parse(values):
+            payload = dict(suite="forge",passed=True,error=None,measurements=values,
+                           checks=dict.fromkeys(host.QA_CHECKS["forge"], True))
+            return host.parse_qa("HOMESTEAD_QA " + json.dumps(payload) + "\nPower down", 0, "forge")
+        self.assertEqual(parse(metrics)["measurements"],metrics)
+        with patch.dict("sys.modules", {"homestead":host}):
+            summarize = load("summarize")
+        row = dict(revision="0"*64, acceleration="hvf", measurements=metrics)
+        report = summarize.forge_summary([row])
+        self.assertEqual(report["overhead_ns"]["median"],190)
+        self.assertEqual((report["batch_calls"],report["calls"]),(1792,11))
+        with self.assertRaises(ValueError):
+            summarize.forge_summary([row,row | {"acceleration":"tcg"}])
+        for change in [dict(result="1"), dict(binary_sha256="f"*64), dict(cancel_us=0),
+                       dict(direct_ns=[250]*11),dict(peaks=[1]*10),dict(total_ns=[True]*11),
+                       dict(build=None),dict(benchmark=metrics["benchmark"] | {"errors":1}),
+                       dict(benchmark=metrics["benchmark"] | {"samples_ns":[1]*6}),
+                       dict(benchmark=metrics["benchmark"] | {"iterations":1}),
+                       dict(store_bytes=[10,10,10]),dict(secret="never log this")]:
+            with self.assertRaises(RuntimeError):
+                parse(metrics | change)
 
     def test_sdk_media_is_read_only_and_requires_guest_rebuild(self):
         cmd = host.qemu_command(Path("/vm"), "hvf", sdk=True)

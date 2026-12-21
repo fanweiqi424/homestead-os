@@ -159,6 +159,13 @@ flat 16 KiB text, CSV and JSON documents in a single named project.
 an exact digest and refuses replacement. The inventory tool returns a
 small projection. The capabilities tool reads the actual verified registry.
 
+The [Forge interface](FORGE.md#broker-tools) adds two independently
+delegated tools, `forge_discover` and `forge_binomial`. Policies that omit
+these permissions keep them blocked. An arithmetic request binds the
+provider generation. These dynamic workers have no workspace write,
+network or accelerator grant. The broker intersects each worker ceiling
+with the task budget. Installation and rollback remain with the owner.
+
 ## Removable Covenant and grant lifetime
 
 The [transport](../native/package/homestead-core/src/src/authority/media.rs)

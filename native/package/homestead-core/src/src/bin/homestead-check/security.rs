@@ -55,7 +55,7 @@ pub(super) fn advisor_model() -> Result<()> {
     Ok(())
 }
 
-fn call(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
+pub(super) fn call(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
     let mut child = Command::new(program)
         .args(args)
         .env_clear()
@@ -77,7 +77,7 @@ fn call(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
     }
     Ok(v)
 }
-fn success(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
+pub(super) fn success(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
     let v = call(program, args, input)?;
     if v["ok"] != true {
         if let Some(code) = v["error"]
@@ -90,18 +90,18 @@ fn success(program: &str, args: &[&str], input: &[u8]) -> Result<Value> {
     }
     Ok(v["data"].clone())
 }
-fn run_cli(args: &[&str], input: &[u8]) -> Result<Value> {
+pub(super) fn run_cli(args: &[&str], input: &[u8]) -> Result<Value> {
     success(CLI, args, input)
 }
 fn reject(args: &[&str], input: &[u8], error: &str) -> Result<bool> {
     let v = call(CLI, args, input)?;
     Ok(v["ok"] == false && v["error"] == error)
 }
-fn decision(action: Value) -> Result<Value> {
+pub(super) fn decision(action: Value) -> Result<Value> {
     let req = json!({"project":"security","action":action});
     success(BROKER, &["invoke"], req.to_string().as_bytes())
 }
-fn invoke(action: Value) -> Result<Value> {
+pub(super) fn invoke(action: Value) -> Result<Value> {
     let v = decision(action)?;
     if v["ok"] != true {
         return Err("tool_failed");

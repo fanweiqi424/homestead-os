@@ -10,11 +10,12 @@ media, all earlier checkpoints, authentication and release trust.
 2. [x] Measure the unchanged Core pair, including signed capability queries.
 3. [x] Project the upstream catalogue into metadata. Review, pin and package
    the small GMP source subset with licenses and an exact SDK dependency.
-4. [ ] Rank and resolve candidates. Compile in a bounded offline guest worker.
-   Verify the binary, check
-   independent integer results and measure throughput before activating it.
-5. [ ] Exercise typed owner and Pilot calls, cancellation, refusal paths,
-   component reuse and rollback in QEMU.
+4. [x] Rank and resolve candidates. Compile in a bounded offline guest worker.
+   Verify the binary, check independent integer results and measure throughput
+   before activating it.
+5. [x] Exercise the shared broker calls, cancellation, refusal paths,
+   component reuse and rollback in QEMU. The [first run](docs/STATUS.md)
+   passed 28 checks. Address the measured per-request cost and recheck.
 6. [ ] Recheck all earlier suites on the same pair, compare costs and record
    [evidence](docs/STATUS.md). Stay in Phase 5.
 
