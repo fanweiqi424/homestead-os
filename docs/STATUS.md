@@ -2,6 +2,25 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Resumed Forge acquisition, 2026-12-22 NZDT
+
+Resumed `8947a2b` and the four interrupted edits. The builder was idle
+on desktop-linux (uid 1001, 12 CPUs, 19 GiB RAM and 652 GiB free). For
+the following workflow commands use `python3 scripts/homestead.py ACTION
+--docker-context desktop-linux`. `doctor`, `forge-source` and `forge-test`
+passed on input `90f92f1496f8645765ffdb2091cdc33a586c4528e42eede8f82ed52bfba2b241`.
+Six reviewed members came from the existing archive. The scratch check
+refused overwrite and single-byte damage and reproduced the 30,776-byte
+libc-only executable twice. No external download was used for these checks.
+
+A file occupying the cache directory initially looked like a cache miss.
+The [acquisition workflow](FORGE.md#source-selection) now rejects it before
+network access. `python3 -m unittest discover -s tests` ran 72 cases with
+seven skips, including nine Forge cases. The ten security contracts, ten
+tooling tests, `python3 tools/dev/check.py` (29/5/15) and
+`python3 tools/dev/knowledge.py` passed. Next compare the batched guest
+with the original eleven calls and keep the same workload on the final pair.
+
 ## First Forge guest, 2026-12-21 NZDT
 
 `6969253` records the single-input measurement. On the same original

@@ -81,6 +81,8 @@ def remote(args, action, revision=None, payload=None, run=None):
                action, "--workspace", args.workspace, "--profile", args.profile, "--recipe", (ROOT / "build/recipe.json").read_text()]
     if revision:
         command += ["--revision", revision]
+    if action == "forge-source" and args.allow_download:
+        command.append("--allow-download")
     if action == "sdk":
         command += ["--media-revision", hashlib.sha256(payload).hexdigest()]
         if args.with_forge:
@@ -569,7 +571,7 @@ def verified_test(args, revision):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "verified-boot", "verify-media", *QA_CHECKS])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "forge-source", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "verified-boot", "verify-media", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -583,9 +585,12 @@ def main():
     p.add_argument("--key-id", help="SHA-256 of a release public key for explicit trust management")
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
     p.add_argument("--with-forge", action="store_true", help="Include reviewed offline sources on SDK media")
+    p.add_argument("--allow-download", action="store_true", help="Allow forge-source to fetch the pinned archive on cache miss")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
-    if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference"} and args.profile != "core":
+    if args.allow_download and args.action != "forge-source":
+        p.error("--allow-download applies only to forge-source")
+    if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference", "forge-source"} and args.profile != "core":
         p.error("Isolated QA requires Core")
     if ((args.action in {"export", "verify-media"} and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
             (args.action not in {"export", "verify-media"} and args.boot_id is not None)):
@@ -638,7 +643,7 @@ def main():
         payload = json.dumps(data, sort_keys=True).encode()
         print(json.dumps(remote(args, "sdk", revision, payload), indent=2))
         return
-    if args.action in {"build", "inference"} or args.action.startswith("trust"):
+    if args.action in {"build", "inference", "forge-source"} or args.action.startswith("trust"):
         print(json.dumps(remote(args, args.action, revision), indent=2))
         return
     if shutil.disk_usage(ROOT).free < 12 * 2**30:

@@ -225,7 +225,7 @@ def release_image(state, run_id, revision):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "pilot-image", "bench-image", "sdk-image", "forge-image", "cycle-image", "verity-image", "release-image"])
+    parser.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "forge-source", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "test-image", "pilot-image", "bench-image", "sdk-image", "forge-image", "cycle-image", "verity-image", "release-image"])
     parser.add_argument("--workspace", default="/workspace")
     parser.add_argument("--profile", choices=("core", "engineering"), default="core")
     parser.add_argument("--revision")
@@ -233,8 +233,13 @@ def main():
     parser.add_argument("--key-id")
     parser.add_argument("--media-revision")
     parser.add_argument("--with-forge", action="store_true")
+    parser.add_argument("--allow-download", action="store_true")
     parser.add_argument("--recipe", required=True)
     args = parser.parse_args()
+    if args.allow_download and args.action != "forge-source":
+        parser.error("--allow-download applies only to forge-source")
+    if args.action == "forge-source" and args.profile != "core":
+        parser.error("Forge acquisition requires Core")
     if os.getuid() == 0:
         raise ValueError("Build operations must run as builder, never root")
     recipe = json.loads(args.recipe)
@@ -309,6 +314,14 @@ def main():
         trust_dir = state / "trust"
         sys.path.insert(0, str(stage / "native/package/homestead-core"))
         sys.dont_write_bytecode = True
+        if args.action == "forge-source":
+            import forge_media
+            verify_source(source, workspace / (source.name + ".tar.xz"), recipe)
+            forge_media.verify_package(source)
+            files, cached = forge_media.acquire(workspace / "downloads", args.allow_download)
+            print(json.dumps(dict(verified=True, revision=args.revision, cached=cached,
+                                  archive_sha256=forge_media.PIN["archive_sha256"], members=len(files))))
+            return
         if args.action in {"inference", "pilot-image"}:
             if not minimal:
                 raise ValueError("Inference qualification requires the Core toolchain")

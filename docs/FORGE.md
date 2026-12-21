@@ -27,6 +27,17 @@ offer LGPL-3.0-or-later OR GPL-2.0-or-later. Keep the license texts, recipe
 and corresponding sources alongside the executable. Distribution terms
 for Homestead and any combined work still require review.
 
+Run `python3 scripts/homestead.py forge-source --docker-context desktop-linux`
+to verify the pinned Buildroot tree, package hashes and cached source as
+the non-root builder. Only an owner who approves network use may add
+`--allow-download` to that command. On a cache miss this permits one HTTPS
+GET from the reviewed origin. No proxy, redirect, alternative mirror or
+installer is used. Validate the exact length, digest and selected files
+before linking a private temporary file into the cache without replacement.
+The reader opens each directory without following links and verifies the
+published bytes again. A corrupt or linked entry needs owner inspection.
+Build, SDK, guest and Pilot actions cannot opt in to a download.
+
 `python3 scripts/homestead.py forge-test --docker-context desktop-linux`
 checks the detached source package and the independent binary pin twice in
 temporary builder storage. It executes no output. The reference uses the
