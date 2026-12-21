@@ -134,7 +134,10 @@ Use the actual active generation string from the reply in the next call.
 ```
 
 An active and verified registration is required. One to sixteen input
-pairs share the same authorization, sandbox and generation check. The
-ordered results use decimal strings for lossless JSON. Execution rechecks the
+pairs share one authorization, isolated service and verified child.
+The child performs every upstream call, including repeated pairs. The
+worker requires exactly one canonical decimal line per input and discards
+partial output. The ordered results use strings for lossless JSON.
+Execution rechecks the
 generation after computing. Stale generations and blocked content
 produce errors. No action accepts a command, path or download URL.

@@ -1,5 +1,33 @@
 # Measurements
 
+## Forge equal work, 2026-12-22 NZDT
+
+Four HVF vCPUs, 4096 MiB, no NIC. Each [guest](../../native/package/homestead-core/src/src/bin/homestead-check/forge.rs)
+warms each request shape once. Time eleven independent broker processes
+and one process requesting eleven copies of C(512,256). Require every
+ordered result to equal the independent 153-digit answer. No memoization.
+The ratio is computed within each boot. The worker interval includes
+launch and decimal conversion. Subtract it from the same broker interval.
+
+| Input | Single request median (range), ms | Eleven singles, ms | Grouped, ms | Grouped child, ms | Results/s grouped | Paired ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0ac81edc`, historical, one boot | 203.911 (181.269–243.888) | — | — | — | — | — |
+| `90f92f14`, three boots | 198.875 (177.190–229.143) | 2202.707 | 202.606 | 12.116 | 54.29 | 10.81× |
+| `dc8011a9`, three boots | 198.124 (177.400–222.833) | 2147.505 | 197.528 | 2.032 | 55.69 | 10.87× |
+
+The grouped control took 200.401–204.413 ms. Its eleven child launches
+cost 11.856–13.521 ms. The remaining 188.284–192.557 ms included
+authorization, journal, integrity, sandbox and teardown. The separate
+qualification benchmark repeats the upstream function 256 times per
+process and does less formatting. Keep its rates separate. Use
+`python3 scripts/summarize.py .artifacts/vm-ID` for [reports](../STATUS.md).
+
+One ordered child instead of eleven reduced the interval to 1.897–2.036 ms.
+End-to-end time was 188.226–207.279 ms, 17.957 ms median per result.
+Paired ratios were 10.57–11.25×. The separate pidfd wake-up experiment
+showed no clear gain. Overhead ranged from 186.194 to 205.382 ms.
+Keep the existing bounded wait in the final implementation.
+
 ## Integrated Core, 2026-12-14 NZDT
 
 Input `7130d3a8`, four x86-64 HVF vCPUs, 4096 MiB and no NIC. All

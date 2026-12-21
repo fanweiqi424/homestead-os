@@ -18,7 +18,7 @@ media, all earlier checkpoints, authentication and release trust.
    passed 28 checks. Address the measured per-request cost and recheck.
 6. [x] Finish offline source verification and exclusive cache publication.
    Gate any network acquisition on the owner's explicit opt-in.
-7. [ ] Measure equal broker workloads, retain generation and sandbox checks.
+7. [x] Measure equal broker workloads, retain generation and sandbox checks.
 8. [ ] Generalize reviewed recipes and independently qualify a second upstream.
 9. [ ] Audit and run native checks and all eight VM suites on one final pair.
    Record [evidence](docs/STATUS.md). Stay in Phase 5.

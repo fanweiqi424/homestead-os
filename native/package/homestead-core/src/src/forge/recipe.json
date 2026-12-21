@@ -17,7 +17,7 @@
     "mini-gmp/mini-gmp.h": "54ec9383fdf6103a0e22bde2663ca8eb420338015839b663e0eccee103afae99",
     "mini-gmp/README": "ea2f6c327b3c567d40deacedda546e8daca5ebd651d61a2ed6e9eb8318fe7f37"
   },
-  "adapter_sha256": "92be62cff16166e0629858a58a451f80eede0655fb7b4296db9aed3371235ccb",
+  "adapter_sha256": "e71a73087c95825eda32a03064991c45e56db904437df3b3f44e08c8afdcd5d9",
   "sdk": "native-development@1.0.0",
   "sdk_sha256": "81260cdb370f686ce89d678df6077d3d1b7d196dbe1bda9ea6818254ff75cbcd",
   "flags": [
@@ -34,7 +34,7 @@
     "-Wl,--gc-sections,-z,noexecstack,-z,relro,-z,now,--build-id=none",
     "-s"
   ],
-  "binary_sha256": "f4473ba95c66b4ccd93c124edf826933a7c1c9c629fcf737f0a4b0862a3825fa",
+  "binary_sha256": "bacc1a49b681a0442430fb741632ccd881f808f7ed262bf198568a01986efffd",
   "binary_bytes": 30776,
   "index_sha256": "a5fd674332de139c1d97d727d63f49b619ae72795b64838a45ca87bf50f9ab57"
 }

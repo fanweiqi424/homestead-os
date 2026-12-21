@@ -21,20 +21,27 @@ static unsigned long number(const char *s, unsigned long limit)
 
 int main(int argc, char **argv)
 {
-    if (argc != 4)
+    /* One to sixteen ordered n,k pairs, then a repeat count for qualification.
+     * Keep the original single-pair invocation valid. */
+    if (argc < 4 || argc > 34 || (argc & 1))
         return 2;
-    const unsigned long n = number(argv[1], 4096);
-    const unsigned long k = number(argv[2], n);
-    const unsigned long count = number(argv[3], 256);
-    if (!count)
+    const unsigned long count = number(argv[argc - 1], 256);
+    if (!count || (argc != 4 && count != 1))
         return 2;
     mpz_t result;
     mpz_init(result);
-    for (unsigned long i = 0; i < count; ++i)
-        mpz_bin_uiui(result, n, k);
-    char *decimal = mpz_get_str(NULL, 10, result);
-    int rc = puts(decimal);
-    free(decimal);
+    int rc = 0;
+    for (int at = 1; at < argc - 1; at += 2) {
+        const unsigned long n = number(argv[at], 4096);
+        const unsigned long k = number(argv[at + 1], n);
+        for (unsigned long i = 0; i < count; ++i)
+            mpz_bin_uiui(result, n, k);
+        char *decimal = mpz_get_str(NULL, 10, result);
+        rc = puts(decimal);
+        free(decimal);
+        if (rc == EOF)
+            break;
+    }
     mpz_clear(result);
     return rc == EOF;
 }

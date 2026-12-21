@@ -2,6 +2,38 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Batched control, 2026-12-22 NZDT
+
+On `9c1e6a6`, staged input `90f92f1496f8645765ffdb2091cdc33a586c4528e42eede8f82ed52bfba2b241`,
+ran `build`, `sdk --with-forge`, `forge --runs 3 --timeout 600` through
+the desktop-linux workflow below. Supply the complete `--revision` for
+SDK and guest commands. Authentication preserved, 382 ELF checks, 101,015,552
+installed bytes. Original kernel, root SHA-256
+`a8e25edc08d3e2e97d1a37ba140669cc8cfec92813aa54b71e30f66389c7c268`.
+All three boots passed 31 checks each (`vm-1797853485386334000`).
+The [equal-work comparison](knowledge/benchmarks.md) includes all 33
+single calls, three groups of eleven and no arithmetic errors.
+
+The adapter change first failed the previous source and ELF pins as
+expected. Reviewed and pinned the new 30,776-byte ELF. `forge-test`
+reproduced it twice. The first `native-test` exposed a premature SSL
+import in the offline Buildroot interpreter. After fixing the endpoint
+guard it passed 39 Core tests, the diagnostic, ASan/UBSan, inventory
+schema, 127 Python cases (13 skips) and 15 reference cases. The host
+`test` command ran 72 cases (seven Linux fixture groups skipped) and 15
+reference cases. All ten tooling tests passed. Read-only `verify-media`
+with the recorded generation-5 anchor and the `SHA256SUMS` digest
+reconfirmed the original boot-004.
+
+Repeated the same build, SDK and three-boot sequence for input
+`dc8011a9149fdd0642cb1fea3c4eb670c9703d69469016facb336a03dff03707`.
+Root `2cf8f314040194195574a1dc117adb3496ba71add3f24cd9d70d2919b7009ad2`,
+same kernel, 382 ELF checks, 101,019,648 installed bytes. All 32 checks
+passed on each boot, including 16 copies of C(4096,2048)
+(`vm-1797854086155246000`). Median compiler cancellation was 250,840 µs.
+The single verified child reduced launch overhead. Remove the inconclusive
+pidfd experiment before the two-component image.
+
 ## Resumed Forge acquisition, 2026-12-22 NZDT
 
 Resumed `8947a2b` and the four interrupted edits. The builder was idle

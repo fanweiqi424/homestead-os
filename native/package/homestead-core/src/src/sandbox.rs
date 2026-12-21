@@ -9,7 +9,7 @@ use crate::{
 use std::{
     fs,
     io::{self, Read, Write},
-    os::fd::AsRawFd,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -223,6 +223,26 @@ pub fn run(
     run_with(task, role, input, &limits.plan()?, guard)
 }
 
+// Pipe EOF can precede systemd-run exit. Wake on exit without relaxing the
+// 20 ms revocation interval or waiting indefinitely on a closed pipe.
+fn wait_for_exit(child: &Child) {
+    // SAFETY: the unreaped child still owns this PID. A successful pidfd_open
+    // returns a new descriptor which is closed exactly once by OwnedFd.
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) };
+    if raw < 0 {
+        thread::sleep(Duration::from_millis(20));
+        return;
+    }
+    let handle = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+    let mut event = libc::pollfd {
+        fd: handle.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one initialized descriptor for the lifetime of this call.
+    unsafe { libc::poll(&mut event, 1, 20) };
+}
+
 pub fn run_with(
     task: Option<&str>,
     role: Role,
@@ -274,7 +294,7 @@ pub fn run_with(
                     _ => return fail("worker_output"),
                 }
             } else {
-                thread::sleep(Duration::from_millis(20));
+                wait_for_exit(&child);
             }
             if let Some(status) = child.try_wait()? {
                 if !status.success() {

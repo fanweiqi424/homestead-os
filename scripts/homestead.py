@@ -21,6 +21,8 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 PILOT_QA = json.loads((ROOT / "build/recipe.json").read_bytes())["pilot_qa"]
 FORGE_QA = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())
+# Historical guest reports can be summarized, never admitted by parse_qa or export.
+FIRST_GMP = "f4473ba95c66b4ccd93c124edf826933a7c1c9c629fcf737f0a4b0862a3825fa"
 
 
 def inputs(root=ROOT, tests=False, profile="core"):
@@ -206,7 +208,7 @@ QA_CHECKS = {
               "cancel_cleanup", "measured_build", "signed_activation", "sdk_detached", "broker_discovery",
               "generation_binding", "exact_arithmetic", "blocked_provider", "stale_rollback", "rollback",
               "artifact_reuse", "damaged_artifact", "journal", "healthy", "ordered_results",
-              "batch_limit", "equal_work"},
+              "batch_limit", "full_batch", "equal_work"},
     "security": {"firewall_active", "firewall_enforcement", "firewall_repair",
                  "owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit", "account_limit",
                  "human_access", "reserve_protected", "approved_resize", "used_space",
@@ -233,18 +235,18 @@ QA_CHECKS = {
 
 def forge_measurements(data, *, historical=False):
     """Recheck work counts and the actual output independently of the guest."""
-    pin = FORGE_QA
+    pin = FORGE_QA | {"binary_sha256": FIRST_GMP} if historical else FORGE_QA
     def positive(value, limit):
         return type(value) is int and 0 < value <= limit
     def samples(values, count, limit):
         return isinstance(values, list) and len(values) == count and all(positive(v, limit) for v in values)
     fields = {"build", "benchmark", "result", "cancel_us", "binary_bytes", "binary_sha256",
               "archive_sha256", "added_bytes", "store_bytes", "direct_ns", "total_ns", "peaks"}
-    if not historical:
+    if not historical or isinstance(data, dict) and "grouped" in data:
         fields.add("grouped")
     if not isinstance(data, dict) or set(data) != fields:
         raise RuntimeError("Missing or unexpected Forge measurements")
-    if not historical:
+    if "grouped" in data:
         group = data["grouped"]
         if (not isinstance(group,dict) or set(group) != {"count","total_ns","direct_ns","peak_bytes"}
                 or type(group["count"]) is not int or group["count"] != 11

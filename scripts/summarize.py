@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from homestead import forge_measurements, parse_benchmark
+from homestead import FIRST_GMP, forge_measurements, parse_benchmark
 
 
 def describe(values):
@@ -14,9 +14,10 @@ def describe(values):
 
 def forge_summary(rows):
     """Pair each broker wall time with its own child execution interval."""
-    if len({(r["revision"],r["acceleration"]) for r in rows}) != 1:
+    if len({(r["revision"], r["acceleration"], r["measurements"].get("binary_sha256"),
+             "grouped" in r["measurements"]) for r in rows}) != 1:
         raise ValueError("Forge reports require one build and accelerator")
-    historical = all("grouped" not in r["measurements"] for r in rows)
+    historical = rows[0]["measurements"].get("binary_sha256") == FIRST_GMP
     samples = [forge_measurements(r["measurements"], historical=historical) for r in rows]
     total = [t for m in samples for t in m["total_ns"]]
     direct = [t for m in samples for t in m["direct_ns"]]
@@ -26,11 +27,19 @@ def forge_summary(rows):
                 broker_ns=describe(total), child_ns=describe(direct),
                 overhead_ns=describe([a-b for a,b in zip(total,direct)]),
                 peak_bytes=describe([v for m in samples for v in m["peaks"]]),
-                batch_ns=describe(batches), cancel_us=describe([m["cancel_us"] for m in samples]))
-    if not historical:
+                batch_ns=describe(batches), cancel_us=describe([m["cancel_us"] for m in samples]),
+                qualification_results_per_second=describe([256e9 / t for t in batches]),
+                single_results_per_second=describe([len(m["total_ns"]) * 1e9 / sum(m["total_ns"])
+                                                    for m in samples]))
+    if "grouped" in samples[0]:
+        groups = [m["grouped"] for m in samples]
         result.update(ungrouped_ns=describe([sum(m["total_ns"]) for m in samples]),
-                      grouped_ns=describe([m["grouped"]["total_ns"] for m in samples]),
-                      grouped_peak_bytes=describe([m["grouped"]["peak_bytes"] for m in samples]),
+                      grouped_ns=describe([g["total_ns"] for g in groups]),
+                      grouped_child_ns=describe([g["direct_ns"] for g in groups]),
+                      grouped_overhead_ns=describe([g["total_ns"] - g["direct_ns"] for g in groups]),
+                      grouped_ns_per_result=describe([g["total_ns"] / g["count"] for g in groups]),
+                      grouped_results_per_second=describe([g["count"] * 1e9 / g["total_ns"] for g in groups]),
+                      grouped_peak_bytes=describe([g["peak_bytes"] for g in groups]),
                       wall_ratio=describe([sum(m["total_ns"])/m["grouped"]["total_ns"] for m in samples]))
     return result
 

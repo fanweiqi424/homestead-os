@@ -2,7 +2,10 @@
 //! service, enforced cgroups, seccomp and an isolated, size-limited tmpfs.
 use super::*;
 use crate::store;
-use homestead_core::{authority, resources::Plan as Limits};
+use homestead_core::{
+    authority::{self, Binomial},
+    resources::Plan as Limits,
+};
 use std::{
     io::Write,
     path::Path,
@@ -81,25 +84,49 @@ fn prepare(pin: &Recipe, binary: &[u8]) -> Result<()> {
     pin.verify_binary(binary)?;
     store::write_new(Path::new(PROGRAM), binary, 0o500).map_err(|_| "forge_scratch".into())
 }
-fn calculate(n: u16, k: u16, count: u16) -> Result<String> {
-    if n > 4096 || k > n || count == 0 || count > REPEATS {
+fn decimals(out: &[u8], expected: usize) -> Result<Vec<String>> {
+    let body = out.strip_suffix(b"\n").ok_or("forge_execution")?;
+    let mut values = Vec::with_capacity(expected);
+    for line in body.split(|&c| c == b'\n') {
+        if values.len() >= expected
+            || !(1..=1234).contains(&line.len())
+            || line[0] == b'0'
+            || !line.iter().all(u8::is_ascii_digit)
+        {
+            return fail("invalid_decimal");
+        }
+        values.push(std::str::from_utf8(line)?.to_owned());
+    }
+    if values.len() != expected {
+        return fail("result_count");
+    }
+    Ok(values)
+}
+
+// One pinned child for the complete, already-authorized request. Preserve
+// order and multiplicity, including repeated pairs. Discard partial output.
+fn calculate(inputs: &[Binomial], count: u16) -> Result<Vec<String>> {
+    if !(1..=16).contains(&inputs.len())
+        || inputs.iter().any(|p| p.n > 4096 || p.k > p.n)
+        || !(1..=REPEATS).contains(&count)
+        || (inputs.len() != 1 && count != 1)
+    {
         return fail("invalid_arguments");
     }
-    let out = Command::new(PROGRAM)
+    let mut cmd = Command::new(PROGRAM);
+    for p in inputs {
+        cmd.arg(p.n.to_string()).arg(p.k.to_string());
+    }
+    let out = cmd
         .env_clear()
-        .args([n.to_string(), k.to_string(), count.to_string()])
+        .arg(count.to_string())
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()?;
     if !out.status.success() {
         return fail("forge_execution");
     }
-    let line = out.stdout.strip_suffix(b"\n").ok_or("forge_execution")?;
-    if !(1..=1234).contains(&line.len()) || line[0] == b'0' || !line.iter().all(u8::is_ascii_digit)
-    {
-        return fail("invalid_decimal");
-    }
-    Ok(std::str::from_utf8(line)?.into())
+    decimals(&out.stdout, inputs.len())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -112,15 +139,12 @@ struct Trial {
 }
 fn test(pin: &Recipe) -> Result<()> {
     prepare(pin, &private::stdin(pin.binary_bytes)?)?;
-    let mut values = Vec::new();
-    for (n, k) in CASES {
-        values.push(calculate(n, k, 1)?);
-    }
+    let values = calculate(&CASES.map(|(n, k)| Binomial { n, k }), 1)?;
     let mut samples_ns = Vec::new();
     let mut timed = Vec::new();
     for i in 0..=SAMPLES {
         let start = Instant::now();
-        timed.push(calculate(512, 256, REPEATS)?);
+        timed.extend(calculate(&[Binomial { n: 512, k: 256 }], REPEATS)?);
         if i > 0 {
             samples_ns.push(start.elapsed().as_nanos() as u64);
         }
@@ -195,11 +219,12 @@ fn tool(pin: &Recipe) -> Result<Value> {
             // link from a registry lookup to a subsequent exec.
             prepare(pin, &read_file(&path, pin.binary_bytes)?)?;
             let start = Instant::now();
-            let mut results = Vec::with_capacity(inputs.len());
-            for p in inputs {
-                let decimal = calculate(p.n, p.k, 1)?;
-                results.push(json!({"n":p.n,"k":p.k,"decimal":decimal}));
-            }
+            let values = calculate(&inputs, 1)?;
+            let results: Vec<_> = inputs
+                .iter()
+                .zip(values)
+                .map(|(p, decimal)| json!({"n":p.n,"k":p.k,"decimal":decimal}))
+                .collect();
             let elapsed_ns = start.elapsed().as_nanos() as u64;
             if ctx.current(&hw, false)?.receipt.generation != generation {
                 return fail("stale_generation");
@@ -271,7 +296,19 @@ mod tests {
         assert!(pin
             .verify_binary(&vec![0; pin.binary_bytes as usize])
             .is_err());
-        assert!(calculate(4097, 2, 1).is_err());
-        assert!(calculate(4, 5, 1).is_err());
+        assert!(calculate(&[Binomial { n: 4097, k: 2 }], 1).is_err());
+        assert!(calculate(&[Binomial { n: 4, k: 5 }], 1).is_err());
+    }
+    #[test]
+    fn child_framing_is_exact_and_ordered() {
+        assert_eq!(decimals(b"42\n1\n42\n", 3).unwrap(), ["42", "1", "42"]);
+        for bad in ["", "42", "42\n", "00\n1\n", "1\n+2\n", "3\n\n", "1\n2\n3\n"] {
+            assert!(decimals(bad.as_bytes(), 2).is_err());
+        }
+        let valid = Binomial { n: 4096, k: 2048 };
+        for batch in [vec![], vec![valid.clone(); 17]] {
+            assert!(calculate(&batch, 1).is_err());
+        }
+        assert!(calculate(&[valid.clone(), valid], 2).is_err());
     }
 }

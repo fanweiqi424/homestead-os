@@ -265,9 +265,19 @@ class WorkflowTests(unittest.TestCase):
         report = summarize.forge_summary([row])
         self.assertEqual(report["overhead_ns"]["median"],190)
         self.assertEqual(report["wall_ratio"]["median"],2.2)
+        self.assertEqual(report["grouped_child_ns"]["median"],110)
+        self.assertEqual(report["grouped_overhead_ns"]["median"],890)
+        self.assertEqual(report["grouped_ns_per_result"]["median"],1000/11)
+        self.assertEqual(report["grouped_results_per_second"]["median"],11_000_000)
+        self.assertEqual(report["single_results_per_second"]["median"],5_000_000)
+        self.assertEqual(report["qualification_results_per_second"]["median"],256_000_000)
         self.assertEqual((report["batch_calls"],report["calls"]),(1792,11))
         with self.assertRaises(ValueError):
             summarize.forge_summary([row,row | {"acceleration":"tcg"}])
+        previous = metrics | {"binary_sha256":host.FIRST_GMP}
+        self.assertEqual(summarize.forge_summary([row | {"measurements":previous}])["calls"],11)
+        with self.assertRaises(RuntimeError):
+            parse(previous)
         for change in [dict(result="1"), dict(binary_sha256="f"*64), dict(cancel_us=0),
                        dict(grouped=metrics["grouped"] | {"count":10}),dict(grouped=None),
                        dict(direct_ns=[250]*11),dict(peaks=[1]*10),dict(total_ns=[True]*11),

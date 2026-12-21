@@ -141,12 +141,15 @@ def read_response(response, deadline):
 
 def fetch(url):
     """Explicit owner operation only. Fixed origin, no redirects, credentials or proxies."""
-    import http.client
-    import ssl
     path = "/gnu/gmp/" + ARCHIVE
     if url != "https://ftp.gnu.org" + path:
         raise ValueError("Unreviewed source endpoint")
-    conn = http.client.HTTPSConnection("ftp.gnu.org", timeout=15, context=ssl.create_default_context())
+    try:
+        import http.client
+        import ssl
+        conn = http.client.HTTPSConnection("ftp.gnu.org", timeout=15, context=ssl.create_default_context())
+    except (ImportError, OSError):
+        raise ValueError("Forge requires verified HTTPS support") from None
     deadline = time.monotonic() + 60
     try:
         conn.request("GET", path, headers={"Accept-Encoding": "identity"})
@@ -254,9 +257,10 @@ def check_reference(downloads, buildroot, scratch):
                         "mini-gmp.c", "binomial.c", "-o", binary], check=True, cwd=scratch,
                        env=dict(PATH=f"{compiler}:/usr/bin:/bin", LANG="C", TMPDIR=str(scratch)),
                        timeout=40)
-        verify(binary.read_bytes(), PIN["binary_sha256"])
-        if binary.stat().st_size != PIN["binary_bytes"]:
-            raise ValueError("Unexpected Forge output size")
+        actual = hashlib.sha256(binary.read_bytes()).hexdigest()
+        size = binary.stat().st_size
+        if actual != PIN["binary_sha256"] or size != PIN["binary_bytes"]:
+            raise ValueError(f"Unapproved Forge output: {size} bytes, sha256 {actual}")
     elf = subprocess.check_output(["readelf", "-d", binary], text=True)
     needed = [line.split("[")[-1].split("]")[0] for line in elf.splitlines() if "(NEEDED)" in line]
     if needed != ["libc.so.6"] or "BIND_NOW" not in elf or "RPATH" in elf or "RUNPATH" in elf:

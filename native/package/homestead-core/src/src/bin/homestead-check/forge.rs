@@ -389,6 +389,24 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
             == json!([{"n":0,"k":0,"decimal":"1"},{"n":100,"k":50,"decimal":"100891344545564193334812497256"},
               {"n":4096,"k":4096,"decimal":"1"}]),
     )?;
+    grouped["inputs"] = json!(vec![json!({"n":4096,"k":2048}); 16]);
+    let large = security::invoke(grouped.clone())?;
+    let large = large["results"].as_array().ok_or("large_batch")?;
+    check(
+        checks,
+        "full_batch",
+        large.len() == 16
+            && large.iter().all(|item| {
+                item["n"] == 4096
+                    && item["k"] == 2048
+                    && item["decimal"].as_str().is_some_and(|v| {
+                        crypto::hash(v.as_bytes()).ok().as_deref()
+                            == Some(
+                                "6bba936f90de0c816fb566f06a039d1d0a075d0aec26637dfde8dcfc6d7e8a89",
+                            )
+                    })
+            }),
+    )?;
     grouped["inputs"] = json!(vec![pair.clone(); 17]);
     let bad = json!({"project":"engineering","action":grouped});
     check(
