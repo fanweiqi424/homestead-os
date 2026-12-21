@@ -1,5 +1,7 @@
 //! Reviewed native recipes only. An upstream hit never authorizes executable code.
 mod discovery;
+mod integration;
+pub(crate) mod worker;
 use crate::{
     auth::Operation,
     catalogue::{Catalogue, Hardware, Manifest, Names, Package, Plan},
@@ -38,6 +40,12 @@ struct Recipe {
     index_sha256: String,
 }
 impl Recipe {
+    fn verify_binary(&self, binary: &[u8]) -> Result<()> {
+        if binary.len() as u64 != self.binary_bytes || crypto::hash(binary)? != self.binary_sha256 {
+            return fail("forge_binary_pin");
+        }
+        Ok(())
+    }
     fn load() -> Result<Self> {
         Ok(serde_json::from_slice(RECIPE)?)
     }
@@ -130,6 +138,19 @@ enum RequestAction {
         archive_sha256: String,
         license: String,
     },
+    Integrate {
+        component: String,
+        plan_sha256: String,
+        job: String,
+        limits: homestead_core::resources::Limits,
+    },
+    Status {},
+    Cancel {
+        job: String,
+    },
+    Rollback {
+        generation: String,
+    },
 }
 
 // Build inputs are a distinct graph. Never install the compiler or change
@@ -143,12 +164,27 @@ struct Resolved {
     reuse: bool,
 }
 impl Resolved {
-    fn report(&self, pin: &Recipe) -> Value {
-        json!({"component":pin.component,"generation":self.active.receipt.generation,
+    fn fingerprint(&self, pin: &Recipe) -> Result<String> {
+        crypto::hash(&serde_json::to_vec(&(
+            "homestead.forge.plan.v1",
+            crypto::hash(RECIPE)?,
+            &self.active.receipt.generation,
+            &self.active.receipt.packages,
+            &self.cat.package(&pin.source)?.digest,
+            &self.cat.package(&pin.component)?.digest,
+            &self.runtime,
+            &self.build,
+        ))?)
+    }
+    fn report(&self, pin: &Recipe) -> Result<Value> {
+        Ok(
+            json!({"component":pin.component,"generation":self.active.receipt.generation,
+            "plan_sha256":self.fingerprint(pin)?,
             "license":pin.license,"archive_sha256":pin.archive_sha256,
             "binary_sha256":pin.binary_sha256,"source":pin.source,
             "runtime":self.runtime,"build":self.build,"reuse":self.reuse,
-            "roots":self.selection.roots,"signed_packages":self.cat.packages.len()})
+            "roots":self.selection.roots,"signed_packages":self.cat.packages.len()}),
+        )
     }
 }
 
@@ -228,14 +264,7 @@ impl Context {
     }
     fn forge_owner(&self) -> Result<()> {
         crate::auth::mutation(Operation::Components)?;
-        if fs::read_to_string(self.root.join("proc/cmdline"))
-            .or_else(|e| {
-                if cfg!(feature = "fixture") {
-                    Ok(String::new())
-                } else {
-                    Err(e)
-                }
-            })?
+        if fs::read_to_string(self.root.join("proc/cmdline"))?
             .split_ascii_whitespace()
             .any(|s| s == "homestead.recovery=safe")
         {
@@ -254,7 +283,29 @@ impl Context {
             RequestAction::Discover { query } => self.discover(&pin, hw, &query),
             RequestAction::Plan { component } => {
                 pin.select(&component)?;
-                Ok(self.resolve_forge(&pin, hw)?.report(&pin))
+                self.resolve_forge(&pin, hw)?.report(&pin)
+            }
+            RequestAction::Integrate {
+                component,
+                plan_sha256,
+                job,
+                limits,
+            } => {
+                self.forge_owner()?;
+                pin.select(&component)?;
+                self.integrate(&pin, hw, &plan_sha256, job, limits)
+            }
+            RequestAction::Status {} => {
+                self.forge_owner()?;
+                self.forge_status()
+            }
+            RequestAction::Cancel { job } => {
+                self.forge_owner()?;
+                self.cancel_forge(&job)
+            }
+            RequestAction::Rollback { generation } => {
+                self.forge_owner()?;
+                self.undo_forge(&pin, hw, &generation)
             }
             RequestAction::Acquire {
                 component,

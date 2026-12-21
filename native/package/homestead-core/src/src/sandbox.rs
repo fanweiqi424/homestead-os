@@ -24,6 +24,9 @@ pub enum Role {
     Api { custom_ca: bool },
     Tool,
     Advisor,
+    ForgeBuild,
+    ForgeTest,
+    ForgeTool,
 }
 
 fn command(
@@ -128,7 +131,31 @@ fn command(
         property("PrivateNetwork=yes");
         property("SystemCallFilter=~@network-io");
     }
-    if role == Role::Tool {
+    if matches!(role, Role::ForgeBuild | Role::ForgeTest | Role::ForgeTool) {
+        if task.is_some() && role != Role::ForgeTool {
+            return fail("owner_required");
+        }
+        property("DynamicUser=yes");
+        property("LimitFSIZE=4M");
+        property("TemporaryFileSystem=/run:rw,mode=1777,size=16M,nr_inodes=512,nodev,nosuid,exec");
+        property("ReadOnlyPaths=-/tmp -/var/tmp -/dev/shm");
+        property("InaccessiblePaths=-/mnt -/media -/srv -/var/lib/homestead-security -/var/lib/homestead-models");
+        if role != Role::ForgeTool {
+            property("InaccessiblePaths=-/etc/homestead -/var/lib/homestead");
+        }
+        if role == Role::ForgeBuild {
+            property("BindReadOnlyPaths=/var/lib/homestead/forge/.preparing/tree:/run/inputs");
+        }
+        cmd.args([
+            "/usr/bin/homestead-core",
+            "forge-worker",
+            match role {
+                Role::ForgeBuild => "build",
+                Role::ForgeTest => "test",
+                _ => "tool",
+            },
+        ]);
+    } else if role == Role::Tool {
         property("User=hsworkspace");
         property("PrivateUsers=yes");
         property("InaccessiblePaths=-/run/homestead-covenant -/var/lib/homestead-security -/mnt -/media -/srv/homestead/human -/srv/homestead/.control");
@@ -215,6 +242,7 @@ pub fn run_with(
         match role {
             Role::Tool => "tool",
             Role::Advisor => "advisor",
+            Role::ForgeBuild | Role::ForgeTest | Role::ForgeTool => "forge",
             _ => "model",
         },
         &private::random()?[..24]
@@ -259,6 +287,11 @@ pub fn run_with(
                         Some(71) => "worker_limits",
                         Some(72) => "worker_identity",
                         Some(73) => "worker_accelerator",
+                        Some(81) => "forge_isolation",
+                        Some(82) => "forge_compile",
+                        Some(83) => "forge_binary_pin",
+                        Some(84) => "forge_execution",
+                        Some(85) => "forge_scratch",
                         _ => "worker_failed",
                     });
                 }
@@ -446,6 +479,46 @@ impl Drop for Resident {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn forge_builds_have_no_task_or_workspace_grant() {
+        let plan = Plan {
+            cpu_quota: 100,
+            memory_mib: 256,
+            tasks: 16,
+            runtime_seconds: 60,
+            render: None,
+        };
+        for role in [Role::ForgeBuild, Role::ForgeTest, Role::ForgeTool] {
+            let cmd = command("test.service", None, role, &plan, None).unwrap();
+            let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
+            for required in [
+                "DynamicUser=yes",
+                "PrivateNetwork=yes",
+                "SystemCallFilter=~@network-io",
+                "LimitFSIZE=4M",
+                "MemoryMax=256M",
+                "CPUQuota=100%",
+                "TasksMax=16",
+                "MemorySwapMax=0",
+                "KillMode=control-group",
+                "RuntimeMaxSec=60",
+                "NoNewPrivileges=yes",
+            ] {
+                assert!(args.contains(&format!("--property={required}").as_str()));
+            }
+            assert!(!args
+                .iter()
+                .any(|a| a.contains("ReadWritePaths=") || a.contains("LoadCredential=")));
+            assert_eq!(
+                args.iter().any(|a| a.contains("BindReadOnlyPaths=")),
+                role == Role::ForgeBuild
+            );
+            assert_eq!(
+                command("test.service", Some(&"a".repeat(64)), role, &plan, None).is_ok(),
+                role == Role::ForgeTool
+            );
+        }
+    }
     #[test]
     fn isolation_is_not_selected_by_a_model() {
         for role in [

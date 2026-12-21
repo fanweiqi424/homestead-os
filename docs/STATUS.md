@@ -4,6 +4,15 @@ The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
 ## Phase 5 preflight, 2026-12-21 NZDT
 
+On `fb65c23` plus the bounded build, qualification and publication changes,
+the first Rust compile caught a moved plan with a borrowed generation ID.
+Retaining the ID independently fixed it. `native-test` then passed 37 Rust
+tests, ASan/UBSan, diagnostic and inventory checks, 119 Python cases
+including 11 skips and 15 reference cases. `python3 -m unittest discover
+-s tests -p test_security_contracts.py` passed nine contracts. These
+are preliminary checks. The compiler, isolation and transaction still
+require a real guest.
+
 Source packaging landed in `02d24f2`. New native discovery, media and
 approval regressions initially failed against the old command as expected.
 After implementing resolution, `native-test` passed 34 Rust cases,

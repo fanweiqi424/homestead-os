@@ -135,7 +135,7 @@ fn copy_verified(file: &FileSpec, src: &Path, dest: &Path, permissions: u32) -> 
     Ok(())
 }
 
-struct Stage<'a>(PathBuf, &'a Context);
+pub(crate) struct Stage<'a>(PathBuf, &'a Context);
 impl<'a> Stage<'a> {
     fn clear(parent: &Path) -> Result<()> {
         let dir = parent.join(".preparing");
@@ -373,6 +373,63 @@ impl Context {
         generation(id)?;
         Ok(Some(id.to_owned()))
     }
+
+    // A temporary read-only view for a build. No receipt, generation or
+    // service changes. Only the controller can reach the staging directory.
+    pub fn stage_inputs(
+        &self,
+        cat: &Catalogue,
+        plan: &Plan,
+        include: impl Fn(&str) -> bool,
+        mut guard: impl FnMut() -> Result<()>,
+    ) -> Result<(Stage<'_>, u64)> {
+        let parent = self.state.join("forge");
+        Stage::clear(&parent)?;
+        self.clean_objects()?;
+        self.preflight(cat, plan.order.iter(), Use::Tree, 0, false)?;
+        let stage = Stage::start(&parent, self)?;
+        let tree = stage.0.join("tree");
+        fs::create_dir(&tree)?;
+        let mut bytes = 0;
+        for id in &plan.order {
+            let p = cat.package(id)?;
+            for f in &p.manifest.files {
+                if include(&f.path) {
+                    guard()?;
+                    storage::materialize(
+                        self,
+                        Use::Tree,
+                        f,
+                        &p.source.join("objects").join(&f.sha256),
+                        &tree.join(&f.path),
+                    )?;
+                    bytes += f.size;
+                }
+            }
+        }
+        Ok((stage, bytes))
+    }
+
+    pub fn cache_result(&self, cat: &Catalogue, id: &str, bytes: &[u8]) -> Result<()> {
+        let parent = self.state.join("forge");
+        Stage::clear(&parent)?;
+        let stage = Stage::start(&parent, self)?;
+        let package = cat.package(id)?;
+        let [file] = package.manifest.files.as_slice() else {
+            return fail("invalid_payload");
+        };
+        copy_manifest(cat, id, &stage.0, &self.keys)?;
+        let objects = stage.0.join("objects");
+        fs::create_dir(&objects)?;
+        write_new(&objects.join(&file.sha256), bytes, 0o444)?;
+        self.import_locked(&stage.0, |incoming| {
+            if incoming.packages.len() != 1 || incoming.package(id)?.digest != package.digest {
+                return fail("manifest_changed");
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
     fn point(&self, name: &str, id: &str) -> Result<()> {
         generation(id)?;
         let pointer = self.state.join(name);
@@ -582,6 +639,9 @@ impl Context {
     }
     pub fn rollback(&self, hw: &Hardware) -> Result<Value> {
         let _lock = self.lock(Operation::Recovery)?;
+        self.rollback_locked(hw)
+    }
+    pub fn rollback_locked(&self, hw: &Hardware) -> Result<Value> {
         let target = self.pointer("previous")?.ok_or("no_previous_generation")?;
         let next = self.inspect(&target, hw, true)?;
         let prior = self.pointer("current")?;

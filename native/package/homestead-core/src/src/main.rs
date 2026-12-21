@@ -241,7 +241,13 @@ fn main() {
     unsafe {
         libc::umask(0o022);
     }
-    match run(env::args().skip(1).collect()) {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if let [worker, phase] = args.as_slice() {
+        if worker == "forge-worker" {
+            forge::worker::main(phase);
+        }
+    }
+    match run(args) {
         Ok(data) => println!("{}", json!({"schema":1,"ok":true,"data":data})),
         Err(e) => {
             // No filesystem paths, manifest bytes, credentials or child output in errors.

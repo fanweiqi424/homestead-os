@@ -1,0 +1,39 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Homestead Forge v1 request",
+  "type":"object","additionalProperties":false,"required":["schema","action"],
+  "properties":{
+    "schema":{"const":1},
+    "action":{"oneOf":[
+      {"type":"object","additionalProperties":false,"required":["op","query"],
+       "properties":{"op":{"const":"discover"},"query":{"$ref":"#/$defs/query"}}},
+      {"type":"object","additionalProperties":false,"required":["op","component"],
+       "properties":{"op":{"const":"plan"},"component":{"$ref":"#/$defs/component"}}},
+      {"type":"object","additionalProperties":false,"required":["op","component","archive_sha256","license"],
+       "properties":{"op":{"const":"acquire"},"component":{"$ref":"#/$defs/component"},
+         "archive_sha256":{"const":"a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"},
+         "license":{"const":"LGPL-3.0-or-later OR GPL-2.0-or-later"}}},
+      {"type":"object","additionalProperties":false,"required":["op","component","plan_sha256","job","limits"],
+       "properties":{"op":{"const":"integrate"},"component":{"$ref":"#/$defs/component"},
+         "plan_sha256":{"$ref":"#/$defs/hash"},"job":{"$ref":"#/$defs/hash"},
+         "limits":{"$ref":"#/$defs/limits"}}},
+      {"type":"object","additionalProperties":false,"required":["op"],"properties":{"op":{"const":"status"}}},
+      {"type":"object","additionalProperties":false,"required":["op","job"],
+       "properties":{"op":{"const":"cancel"},"job":{"$ref":"#/$defs/hash"}}},
+      {"type":"object","additionalProperties":false,"required":["op","generation"],
+       "properties":{"op":{"const":"rollback"},"generation":{"type":"string","pattern":"^[0-9]{16,20}$"}}}
+    ]}
+  },
+  "$defs":{
+    "query":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9 +._@-]{0,62}[A-Za-z0-9+._@-]$","maxLength":64},
+    "component":{"const":"gmp-binomial@6.3.0"},
+    "hash":{"type":"string","pattern":"^[0-9a-f]{64}$","maxLength":64},
+    "limits":{"type":"object","additionalProperties":false,
+      "required":["cpu_percent","memory_mib","reserve_mib","tasks","runtime_seconds"],
+      "properties":{"cpu_percent":{"type":"integer","minimum":1,"maximum":50},
+        "memory_mib":{"type":"integer","minimum":64,"maximum":512},
+        "reserve_mib":{"type":"integer","minimum":256,"maximum":1048576},
+        "tasks":{"type":"integer","minimum":4,"maximum":32},
+        "runtime_seconds":{"type":"integer","minimum":5,"maximum":120}}}
+  }
+}

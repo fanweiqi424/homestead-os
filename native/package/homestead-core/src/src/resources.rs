@@ -208,6 +208,10 @@ impl Limits {
     }
 }
 impl Plan {
+    pub fn peak_bytes() -> Result<u64> {
+        let value = fs::read_to_string(current_cgroup()?.join("memory.peak"))?;
+        Ok(value.trim().parse()?)
+    }
     pub fn enforced() -> Result<Self> {
         let data = std::env::var("HOMESTEAD_LIMITS").map_err(|_| "limits_missing")?;
         let plan: Self = serde_json::from_str(&data).map_err(|_| "limits_missing")?;

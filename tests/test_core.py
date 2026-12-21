@@ -75,6 +75,8 @@ class ForgeTests(CoreFixture):
     def setUp(self):
         super().setUp()
         self.pin = forge_media.PIN
+        (self.root / "proc").mkdir()
+        (self.root / "proc/cmdline").write_text("homestead.profile=offline-vm")
         forge_media.install_metadata(self.base / "forge", self.key)
         self.add("exact", capabilities=["math.other"])
         self.add("future", capabilities=["math.vector"], cpu_flags=["avx512f"])
@@ -123,6 +125,19 @@ class ForgeTests(CoreFixture):
         self.forge("acquire", **args, error="source_pin")
         self.assertEqual(before, self.call("capabilities"))
         self.assertNotIn("source.mini-gmp", self.call("providers")["providers"])
+
+    def test_forge_control_is_bounded_and_safe_recovery_stays_inert(self):
+        limits = dict(cpu_percent=25, memory_mib=256, reserve_mib=512, tasks=16, runtime_seconds=60)
+        self.assertEqual(self.forge("status")["phase"], "idle")
+        self.forge("cancel", job="../", error="invalid_job")
+        self.forge("rollback", generation="0", error="stale_generation")
+        for key, value in (("cpu_percent", 51), ("memory_mib", 513), ("runtime_seconds", 121),
+                           ("reserve_mib", 255), ("tasks", 33)):
+            self.forge("integrate", component=self.pin["component"], plan_sha256="0"*64,
+                       job="1"*64, limits=limits | {key:value}, error="forge_limits")
+        (self.root / "proc/cmdline").write_text("homestead.recovery=safe")
+        self.forge("acquire", component=self.pin["component"], license=self.pin["license"],
+                   archive_sha256=self.pin["archive_sha256"], error="safe_recovery")
 
 
 class ReleaseTrustTests(CoreFixture):

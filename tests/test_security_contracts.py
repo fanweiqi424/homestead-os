@@ -14,6 +14,28 @@ PIN = "a" * 64
 
 @unittest.skipIf(Draft202012Validator is None, "host-only JSON Schema validation")
 class SecurityContracts(unittest.TestCase):
+    def test_forge_owner_requests_and_non_delegable_publication(self):
+        contract = self.validator("forge")
+        recipe = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())
+        approve = {k:recipe[k] for k in ("component", "archive_sha256", "license")}
+        limits = dict(cpu_percent=25, memory_mib=256, reserve_mib=512, tasks=16, runtime_seconds=60)
+        apply = dict(op="integrate", component=recipe["component"], plan_sha256=PIN, job=PIN, limits=limits)
+        valid = [dict(op="discover", query="GMP"), dict(op="plan", component=recipe["component"]),
+                 dict(op="acquire", **approve), apply, dict(op="cancel",job=PIN),dict(op="status"),
+                 dict(op="rollback",generation="1"*19)]
+        for action in valid:
+            contract.validate(dict(schema=1,action=action))
+            self.assertFalse(contract.is_valid(dict(schema=1,action=action | {"approved":True})))
+        for bad in [apply | {"job":".."}, apply | {"component":"firmware@1.2.3"},
+                    apply | {"limits":limits | {"memory_mib":513}},
+                    apply | {"limits":limits | {"render":{}}},
+                    dict(op="acquire", **(approve | {"license":"unreviewed"})),
+                    dict(op="discover", query="../"),dict(op="discover",query="a ")]:
+            self.assertFalse(contract.is_valid(dict(schema=1,action=bad)))
+        pilot = self.validator("pilot")
+        for action in valid:
+            self.assertFalse(pilot.is_valid({"tool":"forge","action":action}))
+
     @staticmethod
     def validator(name):
         schema = json.loads((ROOT / "schemas" / (name + "-v1.json")).read_bytes())

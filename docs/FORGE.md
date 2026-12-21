@@ -68,3 +68,34 @@ Repeat acquisition rechecks the cached bytes. A `plan` request with
 `component` reports the current generation and separate build and runtime
 dependency graphs. It checks the compiler manifest against the same SDK
 pin used by the media generator. No compiler is added to the runtime graph.
+
+## Owner control
+
+The [request schema](../schemas/forge-v1.json) describes the exact fields.
+Use `integrate` with the returned `component` and `plan_sha256`, a fresh
+64-character lowercase hexadecimal job ID and explicit limits. The digest
+binds both graphs, the current generation, existing package receipts,
+recipe and source and result manifests. Re-plan after a selection change.
+The component writer lock covers staging through activation. Read-only
+queries can continue. Safe recovery denies Forge mutations.
+
+The controller stages the pinned C subset of the detached SDK in a
+private directory using Core's capacity preflight and verified object pool.
+The preflight reserves space conservatively for the entire signed SDK.
+Compiler and test services run on demand as separate unprivileged users.
+Only the compiler sees the read-only projection. Both verify their effective
+limits, denied networking and 16 MiB private scratch. The controller and
+test worker both check the executable digest. The controller compares six
+exact results against independent values, including a 4096-bit input range
+boundary, and validates one warm-up and seven timed batches. A successful
+trial enters the existing signed cache and activation transaction.
+Reactivating a cached result repeats qualification without the compiler.
+
+Read `status` or submit `cancel` with the exact job ID. Cancellation is
+serialized with entry into publication. When publication has begun, inspect
+the resulting generation and request `rollback` with that exact generation.
+This refuses unrelated selections. Core's durable intent covers interruptions
+during activation. A verified cache object can remain after a failed
+activation. The private Forge journal records intent, qualification and
+completion or failure. Core's receipt and audit remain authoritative if
+storing secondary evidence fails.
