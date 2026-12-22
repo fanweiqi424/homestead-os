@@ -2,6 +2,100 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Phase 5 complete, 2026-12-22 UTC
+
+Resumed `dev/phase5-forge` at `3b682e5`. Local `9509112` restores the
+bounded sandbox wait. `71db9c6` records the [two reviewed components](FORGE.md)
+and host checks. `e338dfc` adds the isolated comparison and rejects
+ambiguous evidence. All 85 indexed build files matched the staged input.
+The original three Forge boots passed revalidation before any new VM ran.
+Only the other seven suites needed new reports. No rebuild, download,
+export, trust rotation, tag or push.
+
+| Core receipt | SHA-256 |
+| --- | --- |
+| Staged input | `9b5fcb1b190b23268a3dd8fe4f4068ebfbee75bbd4cd042b755b6022929a07ae` |
+| Pristine bzImage | `77666a2fd9e421e81026f303e36cfff9a1e62dadadbaf7397e86e92f75a37ef8` |
+| Pristine rootfs.ext2 | `e0bb998a90c6d509fd6f50a18501a62cca2ba5bddea864d02c6e087e2ae2b502` |
+| Detached SDK with sources | `f3337fa543df2b8584ecec5b9a05d8cfb9921ae5918990bb30caa425fbfff436` |
+
+Run the read-only check below from this checkout. The generation 6
+fingerprint came from the verified boot command. Its ephemeral signing
+identity is separate from component release trust.
+
+```sh
+python3 scripts/homestead.py verify-evidence --docker-context desktop-linux --generation 6 --anchor d9f6c6504083f6eaee0aa172efdf7bfcca5bf7ba99ba83c92e5b6725f4b0a6d9
+```
+
+The builder rehashed the pristine files. All eight suites matched both
+digests and the input above. Each action used `python3 scripts/homestead.py
+ACTION --docker-context desktop-linux --revision INPUT` with the full staged
+input. The 17 disposable HVF boots used four vCPUs, 4096 MiB and no NIC.
+Private reports remain under `.artifacts/`.
+
+| Action | Verified result | Report |
+| --- | --- | --- |
+| `forge --runs 3 --timeout 600` | Reused 44 checks on each boot. Two pinned builds, exact results, cancellation, blocked inputs, detached reuse, coexistence and scoped rollback. | `vm-1797855425134465000` |
+| `smoke --timeout 420` | 40 checks and three host-validated inventories. | `vm-1797935372716838000` |
+| `cycle --timeout 480` | Three boots sealed the workspace, reopened it through interruption and repaired and restored it in recovery. | `vm-1797935478655593000` |
+| `smoke --sdk --timeout 1200` | 46 checks and three inventories, including the guest rebuild and rollback. | `vm-1797935673942992000` |
+| `pilot --timeout 420` | 38 checks. Socket and virtual USB revocation took 171 and 169 ms. | `vm-1797935878878838000` |
+| `security --timeout 600` | 43 checks. Two encrypted checkpoint totals were 76 and 83 MiB. | `vm-1797935987797814000` |
+| `verified-boot --generation 6 --timeout 360` | Ten checks across normal boot, two required verity refusals and safe recovery. | `vm-1797936204646331000` |
+| `benchmark --runs 3 --timeout 420` | 99 inventory and 33 capability calls, zero errors, seven services, no resident Core manager. | `vm-1797936341617210000` |
+
+### Checks and audit
+
+The non-root `homestead-builder` retained `qilin-build`, 12 CPUs, 20 GB
+RAM and 653 GiB free. Compared the prior and final release records.
+The accepted keys and active key matched. The eight-job build preserved
+authentication and checked 382 ELF files. The existing private
+`.artifacts/phase5-8947a2b/candidate-*.log` records cover `forge-source`,
+`forge-test`, `sdk-test`, `build`, `inference` and `sdk --with-forge`.
+Both cached archives and the SDK generator matched. Each reference ELF
+was reproduced twice and needed only libc. The SDK test covered C, C++,
+Rust, CMake, Ninja and CTest.
+
+- `python3 scripts/homestead.py native-test --docker-context desktop-linux`
+  passed 40 Rust cases, the hardware diagnostic, C++ ASan/UBSan, schema
+  validation and 15 reference cases. Python ran 138 cases with 14 skips.
+  The Linux fixture independently corrupted each cached adapter and
+  verified that the other recipe stayed usable.
+- `python3 scripts/homestead.py test` ran 82 host cases (seven Linux
+  fixture skips) and 15 reference cases. `python3 tools/dev/check.py`
+  passed 32 workflow, five boot and 15 reference checks. The 11 host
+  security contracts and 13 Forge tests passed. `python3 -m unittest
+  discover -s tools/dev -v` passed ten tests. `python3 tools/dev/knowledge.py`
+  and `git diff --check` passed. [Regression notes](knowledge/issues.md)
+  record incomplete evidence and recipe-selection failures fixed during review.
+- `python3 scripts/summarize.py .artifacts/vm-1797810928018205000 .artifacts/vm-1797936341617210000 .artifacts/vm-1797855425134465000`
+  gives the [comparison and limits](knowledge/benchmarks.md). Median
+  equal-work GMP batching ratio was 10.30×. All 18 timed OpenBLAS results
+  matched independent integer sums. Service overhead dominated both.
+- `python3 scripts/homestead.py forge-compare --docker-context desktop-linux --runs 3 --timeout 420`
+  ran twice, including a repeat after tightening the exit checks. Both
+  `compare-1797941233181674000` and `compare-1797941537390747000`
+  used the pair above. The supplemental kernel comparison checked
+  all lengths 1–256 and timed matched scalar and OpenBLAS calls at 64
+  and 256. These six boots are separate from the acceptance matrix.
+
+Compared to `v0.2.0-vm`, Cargo dependencies, build configuration and
+package makefiles were unchanged. The two recipes share one compiler
+site and one verified child site. `readelf -d` on all six commands found
+only the existing runtime libraries. The target's Forge directory held
+26,941 bytes of search metadata, manifests and signatures. No compiler,
+Forge payload, test harness, Python or full BLAS library was added.
+Pristine installed size rose by 564 KiB to 101,126,144 bytes.
+
+Read-only SHA-256 checks of the kernel and disk in both `checkpoint-001`
+and `checkpoint-002` matched their original manifests. The
+[generation 5 verification](#media-and-recovery) and
+`shasum -a 256 ../boot-004/SHA256SUMS` matched the recorded values.
+No Phase 5 acceptance blocker remains. The branch is ready for the
+Phase 6 development handoff. Evidence covers the bounded integer domain
+and offline VM only. Native UEFI, Covenant deployment, desktop and Qwen
+work remain deferred.
+
 ## Batched control, 2026-12-22 NZDT
 
 On `9c1e6a6`, staged input `90f92f1496f8645765ffdb2091cdc33a586c4528e42eede8f82ed52bfba2b241`,

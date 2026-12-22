@@ -2,6 +2,7 @@
 
 | Decision | Evidence and alternative considered |
 | --- | --- |
+| Share the Forge source, build and activation path. Keep input types and permissions explicit. | [Recipes](../FORGE.md) select pinned code. The signed SDK handles both computations. The [OpenBLAS adapter](../../native/package/homestead-core/adapters/openblas/dot.c) bounds the sum to exact binary64 integers. The [measurements](benchmarks.md) support one child per request and the original bounded wait. The [scalar control](../../tests/forge_compare.c) stays in disposable guests. |
 | Keep Core native. Host tooling and optional engineering software can use Python. | [Native migration](https://github.com/fanweiqi424/homestead-os/commit/8f61ec97820f9c2a2cd3aab4416cc0d625d235a0) and [comparison](../NATIVE-MIGRATION.md). A permanent interpreter and compiler stack would expand the base image. |
 | Share verified component payloads and keep rollback possible. | [Storage and rollback](https://github.com/fanweiqi424/homestead-os/commit/ce6ca3dcaffe190fad586cd61011e99cab12ed87), [activation code](../../native/package/homestead-core/src/src/activation.rs). Copying whole generations increases storage and couples recovery to free space. |
 | Use evidence from disposable VMs and verify pristine export separately. | [Acceptance changes](https://github.com/fanweiqi424/homestead-os/commit/b839dd9efd3d452dd7b61ab9cda4100b75b7c340), [host runner](../../scripts/homestead.py). Reusing an injected guest as install media would include test controls. |

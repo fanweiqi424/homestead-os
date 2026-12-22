@@ -34,9 +34,10 @@ python3 scripts/homestead.py benchmark --runs 3
 
 # Detached development and Forge validation
 python3 scripts/homestead.py sdk-test
+python3 scripts/homestead.py forge-source
 python3 scripts/homestead.py forge-test
 python3 scripts/homestead.py sdk --with-forge
-python3 scripts/homestead.py forge --timeout 600
+python3 scripts/homestead.py forge --runs 3 --timeout 600
 python3 scripts/homestead.py smoke --sdk --timeout 1200
 ```
 
@@ -134,9 +135,18 @@ reports for that exact build. The SDK remains separate from the system
 image. The Phase 2 export predates these additional gates.
 
 Record the public fingerprint printed by `verified-boot` independently.
-`python3 scripts/homestead.py export --boot-id 004 --docker-context desktop-linux --generation 5 --anchor SHA256`
-exports the original, uninjected files into a new sibling `boot-004` directory.
-Choose an unused three-digit number. Transfer is sparse and SHA-256 verified.
+Recheck the current checkout and builder without staging inputs or exporting
+media using `python3 scripts/homestead.py verify-evidence --docker-context desktop-linux --generation 6 --anchor SHA256`.
+Supply the expected generation floor and the recorded public fingerprint
+for this run. The command hashes the pristine pair and uses the same
+report checks as export. It prints the accepted suite IDs and run counts.
+See the [Phase 5 receipt](STATUS.md) for the exact command.
+
+For an authorized export, choose an unused three-digit number in place
+of `NNN`. Keep the original `boot-004` and its generation 5 pin.
+`python3 scripts/homestead.py export --boot-id NNN --docker-context desktop-linux --generation 6 --anchor SHA256`
+exports the original, uninjected files into a new sibling `boot-NNN` directory.
+Transfer is sparse and SHA-256 verified.
 The command reads back the SSD files, writes local checksums and provenance,
 and publishes the new directory by rename. It cannot replace any existing
 boot or checkpoint directory. The exported root inherits local authentication
@@ -168,15 +178,30 @@ They provide no firmware Secure Boot, hardware rollback counter or TPM proof.
 ## Native validation
 
 The [Forge check](FORGE.md) uses `sdk --with-forge` for the existing
-compiler package and signed source bundle on a separate read-only disk.
-It uses the cached GMP archive. Ordinary `sdk` does not include this bundle.
-The guest compiles and measures a real component. The host independently
-checks its output with `math.comb`, rejects incomplete timings and
+compiler package and two signed source bundles on a separate read-only disk.
+Run `forge-source` to verify the cached GMP and OpenBLAS archives. See
+[source verification](FORGE.md#source-verification) for the owner-only
+download option. Ordinary `sdk` excludes both bundles. The guest builds and
+qualifies both components. The host independently checks binomial results
+with `math.comb` and dot products with integer sums, rejects incomplete timings and
 revalidates those fields at export. Use `python3 scripts/summarize.py
 .artifacts/vm-RUN` for either benchmark or Forge timing distributions.
-Each Forge overhead sample subtracts the worker's timed child process
-from the same broker call. It includes process launch, authorization,
-registry and journal checks and sandbox setup and teardown.
+The marker must match the numbered reports for the profile and revision.
+The summarizer retains support for historical inventory samples taken
+before profiles existed. Only current, complete evidence qualifies for
+Core acceptance. The [comparison](knowledge/benchmarks.md) subtracts
+nested intervals within each request to separate broker, transient service,
+worker and child costs. Child time includes launch and result handling.
+
+For a separate kernel comparison on the current Core pair, run
+`python3 scripts/homestead.py forge-compare --docker-context desktop-linux --runs 3 --timeout 420`,
+then `python3 scripts/summarize.py .artifacts/compare-RUN`. This uses
+the verified cached OpenBLAS source and the same compiler flags as Forge.
+The builder only compiles the [test](../tests/forge_compare.c). A
+[disposable guest](../scripts/guest_dot.rs) runs it as an unprivileged
+transient service with network calls denied. Python checks the answers
+for all 256 lengths. This measurement excludes the broker and adapter
+and cannot substitute for a Forge acceptance report.
 
 Use `native-test` on this Mac to run the Rust/C++ fixtures with the cached
 Buildroot compiler and a temporary Linux working tree. It requires the native

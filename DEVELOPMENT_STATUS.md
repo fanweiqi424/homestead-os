@@ -1,8 +1,9 @@
 # Homestead OS development status
 
-Updated 2026-12-21 NZDT on `dev/phase5-forge`. Local commits only.
-Start from `7aa9758` (`v0.2.0-vm`). Preserve the private generation 5
-media, all earlier checkpoints, authentication and release trust.
+Updated 2026-12-22 UTC on `dev/phase5-forge`. Local commits only.
+Phase 5 is complete on Core input `9b5fcb1b190b`. The generation 6
+verification used disposable guests. Generation 5 media, earlier
+checkpoints, authentication and release trust remain in place.
 
 ## Phase 5 — Forge
 
@@ -19,13 +20,18 @@ media, all earlier checkpoints, authentication and release trust.
 6. [x] Finish offline source verification and exclusive cache publication.
    Gate any network acquisition on the owner's explicit opt-in.
 7. [x] Measure equal broker workloads, retain generation and sandbox checks.
-8. [ ] Generalize reviewed recipes and independently qualify a second upstream.
-9. [ ] Audit and run native checks and all eight VM suites on one final pair.
-   Record [evidence](docs/STATUS.md). Stay in Phase 5.
+8. [x] Generalize [reviewed recipes](docs/FORGE.md) and qualify OpenBLAS
+   0.3.30 with independent guest and host integer checks.
+9. [x] Audit [overhead and dependencies](docs/knowledge/benchmarks.md),
+   pass native checks and revalidate [all eight VM suites](docs/STATUS.md)
+   on one pristine pair.
+
+Native UEFI boot, Covenant deployment, the desktop and early Qwen
+self-hosting remain deferred to the owner's next milestone.
 
 ## Phase 3–4 development acceptance (historical)
 
-Current input `7130d3a8`. The [evidence log](docs/STATUS.md) has the full
+Historical input `7130d3a8`. The [evidence log](docs/STATUS.md) has the full
 input and image hashes, exact commands and private report references.
 The [Human dependency and storage plan](docs/knowledge/human.md) uses
 both local Buildroot inventories. No Human implementation or Phase 5.

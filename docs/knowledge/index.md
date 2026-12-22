@@ -13,7 +13,8 @@ points to the current sources. An observation in a VM applies only to that VM.
 | Where did validation fail? | [Known defects and reproducers](issues.md) |
 | What development practices were reviewed? | [Source review](sources.md) and [pins](upstream.lock.json) |
 | Which local runtime sources were checked? | [Phase 3–4 dependencies](phase4-sources.md) |
-| How does Forge qualify components? | [Source selection, owner and Pilot interfaces](../FORGE.md) |
+| How does Forge qualify components? | [Source selection and owner controls](../FORGE.md), [reviewed recipes](../../native/package/homestead-core/src/src/forge/recipe.json), [guest checks](../../native/package/homestead-core/src/src/bin/homestead-check/forge.rs) |
+| How do I recheck the final pair? | [Eight suites and generation 6 fingerprint](../STATUS.md), [same-image checks](../../scripts/homestead.py) |
 | What can the separate Human profile reuse? | [Local package decision and storage plan](human.md), [upstream catalogue](upstream-catalogue.md) |
 
 ## Security constraints

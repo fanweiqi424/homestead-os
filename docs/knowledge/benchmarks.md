@@ -14,6 +14,7 @@ launch and decimal conversion. Subtract it from the same broker interval.
 | `0ac81edc`, historical, one boot | 203.911 (181.269–243.888) | — | — | — | — | — |
 | `90f92f14`, three boots | 198.875 (177.190–229.143) | 2202.707 | 202.606 | 12.116 | 54.29 | 10.81× |
 | `dc8011a9`, three boots | 198.124 (177.400–222.833) | 2147.505 | 197.528 | 2.032 | 55.69 | 10.87× |
+| `9b5fcb1b`, three boots | 202.191 (177.729–233.231) | 2246.301 | 208.198 | 2.109 | 52.83 | 10.30× |
 
 The grouped control took 200.401–204.413 ms. Its eleven child launches
 cost 11.856–13.521 ms. The remaining 188.284–192.557 ms included
@@ -26,7 +27,113 @@ One ordered child instead of eleven reduced the interval to 1.897–2.036 ms.
 End-to-end time was 188.226–207.279 ms, 17.957 ms median per result.
 Paired ratios were 10.57–11.25×. The separate pidfd wake-up experiment
 showed no clear gain. Overhead ranged from 186.194 to 205.382 ms.
-Keep the existing bounded wait in the final implementation.
+The final pair restores the original 20 ms bounded wait.
+
+## Two reviewed components, 2026-12-22 NZDT
+
+The [final matrix](../STATUS.md) used four HVF vCPUs, 4096 MiB and no NIC.
+On each boot, eleven individual requests for C(512,256) and a single
+eleven-item request produced identical results. The 33 singles and 33
+grouped answers had zero errors. The three paired time ratios were
+9.23–11.05×. Median grouped time per answer was 18.927 ms. The intervals
+overlap the previous run with pidfd. No change in speed can be attributed
+to removing it.
+
+The OpenBLAS requests each contained six different integer vector pairs
+of lengths 1, 3, 1, 16, 17 and 64. All 18 measured answers matched both
+the guest integer calculation and an independent host sum. The grouped
+rate was 30.73 results/s (25.89–31.94). No matched single-call control
+was recorded for this broker workload. The separate kernel comparison
+below measures only computation on prepared input.
+
+| Per-request interval, median ms (range) | GMP, eleven answers | OpenBLAS, six answers |
+| --- | ---: | ---: |
+| End to end | 208.198 (205.080–243.451) | 195.235 (187.851–231.729) |
+| Broker outside service | 30.830 (27.936–35.288) | 26.480 (25.769–29.048) |
+| Service outside worker | 167.328 (154.481–197.561) | 154.431 (150.267–193.006) |
+| Worker outside child interval | 12.952 (11.223–13.077) | 10.751 (10.671–10.802) |
+| Child launch, computation and result handling | 2.109 (1.710–2.234) | 1.085 (1.064–1.442) |
+
+The [summarizer](../../scripts/summarize.py) subtracts nested intervals
+within each request before aggregating. Medians need not add up. The
+transient service outside the worker dominated both workloads, taking
+75–83% of grouped wall time. The measurements do not isolate an individual
+systemd, filesystem or scheduling cost.
+
+### Qualification and storage
+
+One warm-up preceded seven batches per boot and component. Each child
+ran the selected operation 256 times and emitted its final answer. All
+21 timed batches per component passed, 5,376 calls each. Rates include
+process overhead and one conversion per batch. The workloads differ from
+the broker requests and from each other.
+
+| Measurement | GMP C(512,256) | OpenBLAS dot, length 64 |
+| --- | ---: | ---: |
+| Batch median ms (range) | 16.172 (15.738–16.936) | 1.101 (0.943–1.367) |
+| Median calls/s (range) | 15,829 (15,115–16,266) | 232,477 (187,290–271,560) |
+| Build service median ms (range) | 2516.846 (2485.999–2586.375) | 276.248 (266.716–279.774) |
+| Build peak bytes, maximum | 42,188,800 | 9,859,072 |
+| Temporary inputs, bytes | 127,272,762 | 127,112,224 |
+| Pinned executable, bytes | 30,776 | 14,368 |
+| Additional runtime graph, bytes | 202,688 | 25,742 |
+
+Graph sizes include the signed source and notices. Temporary inputs
+include the same projected compiler. Neither graph installs the SDK.
+The three compiler cancellations took 243–275 ms, median 253 ms.
+
+### Cost on pristine Core
+
+Compare the same [benchmark](../../scripts/guest_benchmark.rs) on
+`vm-1797810928018205000` and `vm-1797936341617210000`. Each ran three
+boots with seven services, no resident Core manager and one busy tick
+in 6,000 and 6,005 ticks respectively. Each operation had one warm-up
+and eleven timed calls per boot, 132 measured calls per build, zero errors.
+
+| Median (range) or fixed size | Before Forge, `7130d3a8` | Final, `9b5fcb1b` |
+| --- | ---: | ---: |
+| Clean installed bytes | 100,548,608 | 101,126,144 |
+| Six installed commands, bytes | 4,450,240 | 4,974,544 |
+| Multi-user entry, s | 2.304 (2.264–2.423) | 2.278 (2.258–2.290) |
+| Idle RAM, KiB | 198,616 (197,648–199,840) | 200,172 (198,196–201,228) |
+| First-boot service peak, bytes | 4,444,160 (4,378,624–4,452,352) | 4,964,352 (4,841,472–5,189,632) |
+| Inventory, µs | 3,676 (3,448–12,411) | 3,644 (3,469–4,129) |
+| Without tools, µs | 3,598 (3,490–3,841) | 3,639 (3,361–3,927) |
+| With diagnostics, µs | 39,913 (38,106–46,377) | 41,270 (38,021–48,018) |
+| Verified capabilities, µs | 8,757 (8,342–10,142) | 8,883 (8,331–9,433) |
+
+Installed size increased 564 KiB (0.57%). The manager grew from 821,576 to
+1,259,864 bytes. The collector stayed at 616,760 bytes. The first-boot peak
+rose by 520,192 bytes at the median. Boot, idle memory and query ranges
+overlap. Three virtual boots do not establish a change in steady-state speed.
+
+### OpenBLAS kernel control, 2026-12-23 NZDT
+
+Two three-boot [comparison runs](../BUILD.md) used that same
+pair and the same test executable. Both implementations received the same
+preloaded, contiguous binary64 vectors. The [C driver](../../tests/forge_compare.c)
+calls either the reviewed x86-64 `ddot.c` or a plain scalar loop built
+with the same Core2 flags. It checks every result against an integer sum.
+The [host](../../scripts/forge_compare.py) also checked the 256 successive
+prefixes of a deterministic signed 16-bit vector pair on every boot.
+All 1,536 prefix answers matched.
+
+Each boot warmed both implementations, then alternated which ran first
+in eight pairs of 65,536 calls at each length. Each row covers 48 pairs
+and 3,145,728 measured calls per implementation, with zero mismatches.
+Times are batch wall time divided by completed calls. Ratios use the
+scalar time divided by OpenBLAS time within each pair.
+
+| Length | Scalar ns/call, median (range) | OpenBLAS ns/call, median (range) | Median paired ratio (range) | OpenBLAS faster |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 66.85 (65.47–79.58) | 37.66 (36.64–110.08) | 1.79× (0.72–2.00) | 47/48 |
+| 256 | 369.17 (361.66–401.52) | 136.29 (133.76–154.86) | 2.71× (2.38–2.95) | 48/48 |
+
+The length-64 reversal is included. The two three-boot median ratios
+were 1.77× and 1.79× at 64, and 2.71× and 2.70× at 256. These are
+warm, single-threaded VM measurements. They exclude vector preparation,
+argument parsing, process startup and broker costs. They establish no
+speedup for a whole task or for other processors and floating-point inputs.
 
 ## Integrated Core, 2026-12-14 NZDT
 
