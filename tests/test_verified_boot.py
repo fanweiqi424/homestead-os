@@ -2,7 +2,8 @@
 import hashlib
 import importlib.util
 import json
-import math
+import sys
+from forge_report import measurements
 from pathlib import Path
 import tempfile
 import unittest
@@ -93,21 +94,15 @@ class VerifiedBootTests(unittest.TestCase):
                     elif suite == "security":
                         row.update(first_bytes=64*2**20, two_bytes=68*2**20)
                     elif suite == "forge":
-                        metrics = {k:host.FORGE_QA[k] for k in ("binary_sha256","archive_sha256","binary_bytes")}
-                        metrics.update(build=dict(peak_bytes=65536,elapsed_us=500,staged_bytes=1000000),
-                                       benchmark=dict(cases=6,errors=0,n=512,k=256,iterations=256,
-                                                      samples_ns=[1000]*7,peak_bytes=8096),
-                                       result=str(math.comb(512,256)), direct_ns=[10]*11, total_ns=[200]*11,
-                                       grouped=dict(count=11, total_ns=1000, direct_ns=110, peak_bytes=4096),
-                                       peaks=[4096]*11, cancel_us=123, added_bytes=210000,
-                                       store_bytes=[9000,210000,510000])
-                        row["measurements"] = metrics
+                        row["measurements"] = measurements(host)
                 elif suite == "cycle":
                     row["phase"] = str(i)
                     row["workspace"] = ("sealed","reopened_interrupted","repaired_damaged_restored")[i-1]
                 elif suite == "benchmark":
                     row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
-                               idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)
+                               idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11,
+                               capabilities_us=[1]*11, homestead_bytes=1024, core_main_pid=0,
+                               sample_ticks=6000, busy_ticks=0, manager_bytes=128, running_services=7)
                 else:
                     for name in ("initramfs.gz", "verity.raw"):
                         (folder/name).write_bytes((self.directory/name).read_bytes())
@@ -136,7 +131,11 @@ class VerifiedBootTests(unittest.TestCase):
                 ("security", "report.json", lambda r: r["checks"].pop("checkpoint_gc_integrity")),
                 ("security", "report.json", lambda r: r.update(two_bytes=r["first_bytes"])),
                 ("forge", "report.json", lambda r: r["measurements"].update(result="0")),
+                ("forge", "report.json", lambda r: r["measurements"]["dot"]["results"][0].update(decimal="1")),
                 ("forge", "report.json", lambda r: r["checks"].pop("compiler_isolated")),
+                ("forge", "verified.json", lambda r: r.update(images={**r["images"], "rootfs.ext2":"f"*64})),
+                ("forge", "report.json", lambda r: r["measurements"]["dot"]["benchmark"].update(errors=1)),
+                ("benchmark", "report-2.json", lambda r: (r.pop("capabilities_us"), r.pop("homestead_bytes"))),
                 ("cycle", "report-3.json", lambda r: r.update(workspace="restored")),
             ]:
                 path = artifacts / ("vm-" + suite) / filename
@@ -148,6 +147,17 @@ class VerifiedBootTests(unittest.TestCase):
                     host.export_installation(args, self.revision)
                 self.assertFalse(destination.exists())
                 path.write_bytes(original)
+            # Rechecking the original build and the eight reports must not stage or publish images.
+            argv = ["homestead.py", "verify-evidence", "--anchor", pin, "--generation", "4"]
+            with patch.object(sys, "argv", argv), patch.object(host, "inputs", return_value=(self.revision, b"")), \
+                    patch.object(host, "remote", return_value=prepared) as lookup, patch("builtins.print") as output:
+                host.main()
+                lookup.assert_called_once()
+                self.assertEqual(lookup.call_args.args[1:], ("export", self.revision))
+                receipt = json.loads(output.call_args.args[0])
+                self.assertEqual(set(receipt["tests"]), set(suites))
+                self.assertEqual(receipt["images"], prepared["images"])
+            self.assertFalse(destination.exists())
             copies.assert_not_called()
             host.export_installation(args,self.revision)
         meta = json.loads((destination/"installation.json").read_text())

@@ -1,4 +1,5 @@
 """Exercise the signed catalogue and store in a non-root Linux fixture."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -74,7 +75,7 @@ class CoreFixture(unittest.TestCase):
 class ForgeTests(CoreFixture):
     def setUp(self):
         super().setUp()
-        self.pin = forge_media.PIN
+        self.pin = next(p for p in forge_media.RECIPES if p["tool"] == "forge_binomial")
         (self.root / "proc").mkdir()
         (self.root / "proc/cmdline").write_text("homestead.profile=offline-vm")
         forge_media.install_metadata(self.base / "forge", self.key)
@@ -115,7 +116,7 @@ class ForgeTests(CoreFixture):
         self.forge("discover", query="GMP", error="invalid_signature")
 
     def test_even_signed_unreviewed_input_cannot_be_acquired(self):
-        media = self.root / "run/homestead-sdk/forge"
+        media = self.root / "run/homestead-sdk/forge" / self.pin["package"]
         self.add("mini-gmp-source", "6.3.0", {"share/forge/gmp/COPYINGv2":b"substitute"},
                  directory=media, kind="library", capabilities=["source.mini-gmp"])
         args = {k:self.pin[k] for k in ("component","archive_sha256","license")}
@@ -125,6 +126,50 @@ class ForgeTests(CoreFixture):
         self.forge("acquire", **args, error="source_pin")
         self.assertEqual(before, self.call("capabilities"))
         self.assertNotIn("source.mini-gmp", self.call("providers")["providers"])
+
+    def test_reviewed_sources_import_separately_and_recheck_cached_bytes(self):
+        source = Path(os.environ["HOMESTEAD_TEST_BUILDROOT"])
+        media = self.root / "run/homestead-sdk/forge"
+        media.parent.mkdir(parents=True)
+        forge_media.source_bundle(source.parent / "downloads", source, media, self.key)
+        original = self.call("capabilities")
+        cached = []
+        for pin in forge_media.RECIPES:
+            with self.subTest(component=pin["component"]):
+                row = self.forge("discover", query=pin["capability"])["candidates"][0]
+                self.assertEqual((row["id"], row["status"]), (pin["component"], "source_required"))
+                args = {k: pin[k] for k in ("component", "archive_sha256", "license")}
+                for other in forge_media.RECIPES:
+                    for key in ("license", "archive_sha256"):
+                        if other[key] != pin[key]:
+                            self.forge("acquire", **(args | {key: other[key]}), error="approval_mismatch")
+                imported = self.forge("acquire", **args)["acquired"]
+                self.assertEqual(imported["packages"], 1)
+                self.assertEqual(imported["objects"], len(pin["members"]) + len(pin["adapters"]) + 1)
+                self.assertTrue(self.forge("acquire", **args)["cached"])
+                row = self.forge("discover", query=pin["capability"])["candidates"][0]
+                self.assertEqual(row["status"], "build_required")
+                objects = self.state / "catalogue" / imported["catalogue"] / "objects"
+                recipe = forge_media.recipe_bytes(pin)
+                self.assertEqual((objects / hashlib.sha256(recipe).hexdigest()).read_bytes(), recipe)
+                cached.append((args, objects / next(iter(pin["adapters"].values()))))
+
+        # Alter only a private fixture copy. A valid signature on the manifest
+        # cannot excuse changed bytes, nor invalidate an unrelated component.
+        for args, adapter in cached:
+            original_bytes = adapter.read_bytes()
+            adapter.chmod(0o600)
+            adapter.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
+            adapter.chmod(0o444)
+            self.forge("acquire", **args, error="source_integrity")
+            self.forge("plan", component=args["component"], error="source_integrity")
+            for other, _ in cached:
+                if other != args:
+                    self.assertTrue(self.forge("acquire", **other)["cached"])
+            self.assertEqual(self.call("capabilities"), original)
+            adapter.chmod(0o600)
+            adapter.write_bytes(original_bytes)
+            adapter.chmod(0o444)
 
     def test_forge_control_is_bounded_and_safe_recovery_stays_inert(self):
         limits = dict(cpu_percent=25, memory_mib=256, reserve_mib=512, tasks=16, runtime_seconds=60)

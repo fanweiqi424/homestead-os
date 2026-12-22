@@ -437,9 +437,10 @@ fn run_tool(
     let rules = content::Rules::load(Path::new(content::POLICY))?;
     let input =
         serde_json::to_vec(&json!({"call":{"project":project,"action":action},"rules":rules}))?;
+    let mut service_ns = None;
     let data = if matches!(
         action,
-        Action::ForgeDiscover { .. } | Action::ForgeBinomial { .. }
+        Action::ForgeDiscover { .. } | Action::ForgeBinomial { .. } | Action::ForgeDot { .. }
     ) {
         // The model's device grant and the workspace worker's filesystem
         // access do not cross into a computation. Respect any tighter budget.
@@ -459,13 +460,21 @@ fn run_tool(
             bound.tasks = bound.tasks.min(plan.tasks);
             bound.runtime_seconds = bound.runtime_seconds.min(plan.runtime_seconds);
         }
-        sandbox::run_with(task, Role::ForgeTool, input, &bound, guard)?
+        let start = Instant::now();
+        let reply = sandbox::run_with(task, Role::ForgeTool, input, &bound, guard)?;
+        service_ns = Some(start.elapsed().as_nanos() as u64);
+        reply
     } else {
         sandbox::run(task, Role::Tool, input, guard)?
     };
-    let result: Value = serde_json::from_slice(&data)?;
+    let mut result: Value = serde_json::from_slice(&data)?;
     if !result["ok"].is_boolean() || (result["ok"] == true && !result["data"].is_object()) {
         return fail("invalid_tool_result");
+    }
+    if let Some(elapsed) = service_ns {
+        if result["ok"] == true && !matches!(action, Action::ForgeDiscover { .. }) {
+            result["data"]["service_ns"] = json!(elapsed);
+        }
     }
     Ok(result)
 }

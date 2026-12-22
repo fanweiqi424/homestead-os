@@ -1,40 +1,116 @@
 {
-  "schema": 1,
-  "component": "gmp-binomial@6.3.0",
-  "capability": "math.binomial",
-  "source": "mini-gmp-source@6.3.0",
-  "project": "GMP",
-  "homepage": "https://gmplib.org/",
-  "archive_url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
-  "archive_bytes": 2094196,
-  "archive_sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
-  "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
-  "members": {
-    "COPYING.LESSERv3": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
-    "COPYINGv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
-    "COPYINGv3": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
-    "mini-gmp/mini-gmp.c": "378a9731eb6fd69b93fa074172f79be4089c813365613e414f4da4923dcbda52",
-    "mini-gmp/mini-gmp.h": "54ec9383fdf6103a0e22bde2663ca8eb420338015839b663e0eccee103afae99",
-    "mini-gmp/README": "ea2f6c327b3c567d40deacedda546e8daca5ebd651d61a2ed6e9eb8318fe7f37"
+  "common": {
+    "schema": 1,
+    "index_sha256": "a5fd674332de139c1d97d727d63f49b619ae72795b64838a45ca87bf50f9ab57",
+    "sdk": "native-development@1.0.0",
+    "sdk_sha256": "81260cdb370f686ce89d678df6077d3d1b7d196dbe1bda9ea6818254ff75cbcd",
+    "flags": [
+      "-std=c11",
+      "-O2",
+      "-march=core2",
+      "-fno-strict-aliasing",
+      "-fPIE",
+      "-pie",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-fstack-protector-strong",
+      "-D_FORTIFY_SOURCE=2",
+      "-Wl,--gc-sections,-z,noexecstack,-z,relro,-z,now,--build-id=none",
+      "-s"
+    ]
   },
-  "adapter_sha256": "e71a73087c95825eda32a03064991c45e56db904437df3b3f44e08c8afdcd5d9",
-  "sdk": "native-development@1.0.0",
-  "sdk_sha256": "81260cdb370f686ce89d678df6077d3d1b7d196dbe1bda9ea6818254ff75cbcd",
-  "flags": [
-    "-std=c11",
-    "-O2",
-    "-march=core2",
-    "-fno-strict-aliasing",
-    "-fPIE",
-    "-pie",
-    "-ffunction-sections",
-    "-fdata-sections",
-    "-fstack-protector-strong",
-    "-D_FORTIFY_SOURCE=2",
-    "-Wl,--gc-sections,-z,noexecstack,-z,relro,-z,now,--build-id=none",
-    "-s"
-  ],
-  "binary_sha256": "bacc1a49b681a0442430fb741632ccd881f808f7ed262bf198568a01986efffd",
-  "binary_bytes": 30776,
-  "index_sha256": "a5fd674332de139c1d97d727d63f49b619ae72795b64838a45ca87bf50f9ab57"
+  "recipes": [
+    {
+      "component": "gmp-binomial@6.3.0",
+      "capability": "math.binomial",
+      "source": "mini-gmp-source@6.3.0",
+      "project": "GMP",
+      "homepage": "https://gmplib.org/",
+      "archive_url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+      "archive_bytes": 2094196,
+      "archive_sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "members": {
+        "COPYING.LESSERv3": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+        "COPYINGv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "COPYINGv3": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
+        "mini-gmp/mini-gmp.c": "378a9731eb6fd69b93fa074172f79be4089c813365613e414f4da4923dcbda52",
+        "mini-gmp/mini-gmp.h": "54ec9383fdf6103a0e22bde2663ca8eb420338015839b663e0eccee103afae99",
+        "mini-gmp/README": "ea2f6c327b3c567d40deacedda546e8daca5ebd651d61a2ed6e9eb8318fe7f37"
+      },
+      "binary_sha256": "bacc1a49b681a0442430fb741632ccd881f808f7ed262bf198568a01986efffd",
+      "binary_bytes": 30776,
+      "package": "gmp",
+      "source_capability": "source.mini-gmp",
+      "archive": "gmp-6.3.0.tar.xz",
+      "archive_prefix": "gmp-6.3.0",
+      "license_files": [
+        "COPYING.LESSERv3",
+        "COPYINGv2"
+      ],
+      "directory": "mini-gmp",
+      "adapters": {
+        "binomial.c": "e71a73087c95825eda32a03064991c45e56db904437df3b3f44e08c8afdcd5d9"
+      },
+      "units": [
+        "mini-gmp.c",
+        "binomial.c"
+      ],
+      "tool": "forge_binomial",
+      "benchmark": 3,
+      "download_url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+      "cases": [
+        {"input": {"n": 0, "k": 0}, "expected": "1"},
+        {"input": {"n": 5, "k": 2}, "expected": "10"},
+        {"input": {"n": 100, "k": 50}, "expected": "100891344545564193334812497256"},
+        {"input": {"n": 512, "k": 256}, "expected": "472553303154964924989004370051186389478210715642481882577328859153566070336566100844650299634054239969857431328433974960326174706663509667348266572071494"},
+        {"input": {"n": 4096, "k": 2048}, "expected": "13019545387546591184272791617479633558154329342946682277107737018983450449533764762511546626252897839431963397266660016245985770299656948505747904057361632308907244766587774888190549034446691796509174243616590432880287963830108595659421047610822343105275104108371840495669831504153682284894349188888211312747894374005928885040703684499505104614898889940342046421093871843508957225891973105010910477773911275917035324070813451675139131091472913437270525692902386802961963053398471273270449073757671551937921412025742599785827421213274706574940775262658760502205068813002244528809435578386123355507949106848024605942633076474038867535102925356759980640857364142980548252843878784176457757519914757868102037478648777654518240063136653685556956762963654270575773524414178898622427987663251511268037187714434782112652243787091965655762485663074453908324218641050710514582852129835016093417606232811032754335414091833079754797591866712743331714999528747805523181494737286177424933007885564578569477358766388024403793932444262086624678359458875426275825229653447772371081393058111266850825091139833525632614193978194599059192544990109517343466365040143292062136958595464996285248027502178454921979767897388969451433370395321011386465927750"},
+        {"input": {"n": 4096, "k": 4096}, "expected": "1"}
+      ]
+    },
+    {
+      "component": "openblas-dot@0.3.30",
+      "capability": "math.dot",
+      "source": "openblas-dot-source@0.3.30",
+      "project": "OpenBLAS",
+      "homepage": "https://github.com/OpenMathLib/OpenBLAS",
+      "archive_url": "https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.30/openblas-0.3.30.tar.gz",
+      "archive_bytes": 24699801,
+      "archive_sha256": "27342cff518646afb4c2b976d809102e368957974c250a25ccc965e53063c95d",
+      "license": "BSD-3-Clause",
+      "members": {
+        "LICENSE": "190b5a9c8d9723fe958ad33916bd7346d96fab3c5ea90832bb02d854f620fcff",
+        "kernel/x86_64/ddot.c": "b51f4e012e2793bcb983f9599462ebc4c663d6210d12a44c6fa6f9dcc1e7c243"
+      },
+      "binary_sha256": "fe8c24d031d2413780ffbf2b89d20b7a9d6507b021095b4f92d9a4beaa3d082b",
+      "binary_bytes": 14368,
+      "package": "openblas",
+      "source_capability": "source.openblas-dot",
+      "archive": "openblas-0.3.30.tar.gz",
+      "archive_prefix": "OpenBLAS-0.3.30",
+      "license_files": [
+        "LICENSE"
+      ],
+      "directory": "kernel/x86_64",
+      "adapters": {
+        "common.h": "bd47231f1a8338761e32c833b3cb2b2dd7ae0e1a37dcb2336eb317f67bb758f9",
+        "dot.c": "64f4b867b881533982fd59d8bc2d57b7318150629ac19c24ea07d300b8fb8463"
+      },
+      "units": [
+        "ddot.c",
+        "dot.c"
+      ],
+      "tool": "forge_dot",
+      "benchmark": 5,
+      "download_url": "https://sources.buildroot.net/openblas/openblas-0.3.30.tar.gz",
+      "cases": [
+        {"input": {"x": [0], "y": [1]}, "expected": "0"},
+        {"input": {"x": [1, 2, 3], "y": [4, 5, 6]}, "expected": "32"},
+        {"input": {"x": [-32768], "y": [32767]}, "expected": "-1073709056"},
+        {"input": {"x": [32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768], "y": [-32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767, -32768, 32767]}, "expected": "-17179344896"},
+        {"input": {"x": [-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8], "y": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}, "expected": "408"},
+        {"input": {"x": [32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8, 32767, -32768, 12, 8], "y": [32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12, 32767, 32767, -8, 12]}, "expected": "-524272"}
+      ]
+    }
+  ]
 }

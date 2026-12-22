@@ -20,7 +20,9 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 PILOT_QA = json.loads((ROOT / "build/recipe.json").read_bytes())["pilot_qa"]
-FORGE_QA = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())
+FORGE_RECIPES = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())["recipes"]
+FORGE_QA = next(p for p in FORGE_RECIPES if p["tool"] == "forge_binomial")
+DOT_QA = next(p for p in FORGE_RECIPES if p["tool"] == "forge_dot")
 # Historical guest reports can be summarized, never admitted by parse_qa or export.
 FIRST_GMP = "f4473ba95c66b4ccd93c124edf826933a7c1c9c629fcf737f0a4b0862a3825fa"
 
@@ -83,8 +85,10 @@ def remote(args, action, revision=None, payload=None, run=None):
                action, "--workspace", args.workspace, "--profile", args.profile, "--recipe", (ROOT / "build/recipe.json").read_text()]
     if revision:
         command += ["--revision", revision]
-    if action == "forge-source" and args.allow_download:
-        command.append("--allow-download")
+    if action == "forge-source" and args.component:
+        command += ["--component", args.component]
+        if args.allow_download:
+            command.append("--allow-download")
     if action == "sdk":
         command += ["--media-revision", hashlib.sha256(payload).hexdigest()]
         if args.with_forge:
@@ -208,7 +212,10 @@ QA_CHECKS = {
               "cancel_cleanup", "measured_build", "signed_activation", "sdk_detached", "broker_discovery",
               "generation_binding", "exact_arithmetic", "blocked_provider", "stale_rollback", "rollback",
               "artifact_reuse", "damaged_artifact", "journal", "healthy", "ordered_results",
-              "batch_limit", "full_batch", "equal_work"},
+              "batch_limit", "full_batch", "equal_work", "recipe_binding", "adapter_block",
+              "dot_acquisition", "cross_recipe_plan", "dot_activation", "dot_length_guard",
+              "integer_oracle", "dot_boundary", "dot_rollback", "coexisting_providers",
+              "scoped_rollback", "restored_selection"},
     "security": {"firewall_active", "firewall_enforcement", "firewall_repair",
                  "owner_only", "locked_default", "encrypted", "no_overwrite", "project_limit", "account_limit",
                  "human_access", "reserve_protected", "approved_resize", "used_space",
@@ -234,48 +241,85 @@ QA_CHECKS = {
 
 
 def forge_measurements(data, *, historical=False):
-    """Recheck work counts and the actual output independently of the guest."""
-    pin = FORGE_QA | {"binary_sha256": FIRST_GMP} if historical else FORGE_QA
+    """Verify actual results, matched pins and nested intervals on import and export."""
     def positive(value, limit):
         return type(value) is int and 0 < value <= limit
+
     def samples(values, count, limit):
         return isinstance(values, list) and len(values) == count and all(positive(v, limit) for v in values)
-    fields = {"build", "benchmark", "result", "cancel_us", "binary_bytes", "binary_sha256",
-              "archive_sha256", "added_bytes", "store_bytes", "direct_ns", "total_ns", "peaks"}
-    if not historical or isinstance(data, dict) and "grouped" in data:
+
+    def timing(row, count):
+        stages = ["direct_ns", "total_ns"] if historical else ["direct_ns", "worker_ns", "service_ns", "total_ns"]
+        if count is None:
+            if any(not samples(row[k], 11, 30_000_000_000) for k in stages):
+                return False
+            observations = zip(*(row[k] for k in stages))
+        else:
+            if (not isinstance(row, dict) or set(row) != set(stages) | {"count", "peak_bytes"}
+                    or type(row["count"]) is not int or row["count"] != count
+                    or not positive(row["peak_bytes"], 128 * 2**20)
+                    or any(not positive(row[k], 30_000_000_000) for k in stages)):
+                return False
+            observations = [[row[k] for k in stages]]
+        return all(times[0] <= 15_000_000_000 and all(a < b for a,b in zip(times,times[1:]))
+                   for times in observations)
+
+    common = {"build", "benchmark", "binary_bytes", "binary_sha256", "archive_sha256", "added_bytes"}
+
+    def qualified(report, pin):
+        case = pin["cases"][pin["benchmark"]]["input"]
+        shape = {"length": len(case["x"])} if pin["tool"] == "forge_dot" else case
+        build, trial = report["build"], report["benchmark"]
+        fixed = {"cases":len(pin["cases"]), "errors":0, "iterations":256, **shape}
+        return (all(report[k] == pin[k] for k in ("binary_sha256", "archive_sha256", "binary_bytes"))
+                and type(report["binary_bytes"]) is int and positive(report["added_bytes"], 2**20)
+                and report["added_bytes"] > report["binary_bytes"]
+                and isinstance(build, dict) and set(build) == {"peak_bytes","elapsed_us","staged_bytes"}
+                and positive(build["peak_bytes"], 256 * 2**20)
+                and positive(build["elapsed_us"], 90_000_000) and positive(build["staged_bytes"], 2**30)
+                and isinstance(trial, dict) and set(trial) == set(fixed) | {"samples_ns", "peak_bytes"}
+                and all(type(trial[k]) is int and trial[k] == v for k, v in fixed.items())
+                and positive(trial["peak_bytes"], 256 * 2**20)
+                and samples(trial["samples_ns"], 7, 90_000_000_000)
+                and sum(trial["samples_ns"]) <= 90_000_000_000)
+
+    fields = common | {"result", "cancel_us", "store_bytes", "direct_ns", "total_ns", "peaks"}
+    if not historical:
+        fields.update(("worker_ns", "service_ns", "grouped", "dot"))
+    elif isinstance(data, dict) and "grouped" in data:
         fields.add("grouped")
     if not isinstance(data, dict) or set(data) != fields:
         raise RuntimeError("Missing or unexpected Forge measurements")
-    if "grouped" in data:
-        group = data["grouped"]
-        if (not isinstance(group,dict) or set(group) != {"count","total_ns","direct_ns","peak_bytes"}
-                or type(group["count"]) is not int or group["count"] != 11
-                or not positive(group["total_ns"], 30_000_000_000)
-                or not positive(group["direct_ns"], 15_000_000_000)
-                or not positive(group["peak_bytes"], 128 * 2**20) or group["total_ns"] <= group["direct_ns"]):
-            raise RuntimeError("Invalid grouped work counts or timings")
-    build, trial, store = data["build"], data["benchmark"], data["store_bytes"]
-    fixed = {"cases":6, "errors":0, "n":512, "k":256, "iterations":256}
-    if (any(data[k] != pin[k] for k in ("binary_sha256", "archive_sha256", "binary_bytes"))
-            or type(data["binary_bytes"]) is not int or data["result"] != str(math.comb(512, 256))
+    pin = FORGE_QA
+    if historical and data["binary_sha256"] == FIRST_GMP:
+        pin = pin | {"binary_sha256": FIRST_GMP}
+    store = data["store_bytes"]
+    pair = pin["cases"][pin["benchmark"]]["input"]
+    if (not qualified(data, pin) or data["result"] != str(math.comb(pair["n"], pair["k"]))
             or not positive(data["cancel_us"], 4_999_999)
-            or not positive(data["added_bytes"], 2**20) or data["added_bytes"] <= data["binary_bytes"]
             or not samples(store, 3, 2560 * 2**20) or not store[0] < store[1] < store[2]
-            or not isinstance(build, dict) or set(build) != {"peak_bytes","elapsed_us","staged_bytes"}
-            or not positive(build["peak_bytes"], 256 * 2**20)
-            or not positive(build["elapsed_us"], 90_000_000)
-            or not positive(build["staged_bytes"], 2**30)
-            or not isinstance(trial, dict) or set(trial) != set(fixed) | {"samples_ns", "peak_bytes"}
-            or any(type(trial[k]) is not int or trial[k] != v for k, v in fixed.items())
-            or not positive(trial["peak_bytes"], 256 * 2**20)
-            or not samples(trial["samples_ns"], 7, 90_000_000_000)
-            or sum(trial["samples_ns"]) > 90_000_000_000
-            or not samples(data["direct_ns"], 11, 15_000_000_000)
-            or not samples(data["total_ns"], 11, 30_000_000_000)
-            or not samples(data["peaks"], 11, 128 * 2**20)
-            or not all(d < t for d,t in zip(data["direct_ns"], data["total_ns"]))):
+            or not samples(data["peaks"], 11, 128 * 2**20) or not timing(data, None)
+            or "grouped" in data and not timing(data["grouped"], 11)):
         raise RuntimeError("Invalid Forge measurements or incorrect numerical result")
+
+    if not historical:
+        dot = data["dot"]
+        cases = [c["input"] for c in DOT_QA["cases"]]
+        results = [dict(length=len(v["x"]), decimal=str(sum(x * y for x, y in zip(v["x"], v["y"], strict=True))))
+                   for v in cases]
+        if (not isinstance(dot, dict) or set(dot) != common | {"grouped", "results"}
+                or not qualified(dot, DOT_QA)
+                or not timing(dot["grouped"], len(cases)) or dot["results"] != results
+                or any(type(r["length"]) is not int for r in dot["results"])):
+            raise RuntimeError("Invalid dot product qualification or incorrect integer result")
     return data
+
+
+def qa_passed(result, suite):
+    checks = result.get("checks") if isinstance(result, dict) else None
+    return (isinstance(checks, dict) and result.get("suite") == suite and result.get("passed") is True
+            and result.get("error") is None and set(checks) == QA_CHECKS[suite]
+            and all(v is True for v in checks.values()))
 
 
 def parse_qa(output, returncode, suite):
@@ -284,9 +328,7 @@ def parse_qa(output, returncode, suite):
         raise RuntimeError(f"Incomplete {suite} test, exit={returncode}, reports={len(parts)-1}")
     result, _ = json.JSONDecoder().raw_decode(parts[1])
     checks = result.get("checks") if isinstance(result, dict) else None
-    if (not isinstance(checks, dict) or result.get("suite") != suite or result.get("passed") is not True
-            or result.get("error") is not None or set(checks) != QA_CHECKS[suite]
-            or not all(v is True for v in checks.values())):
+    if not qa_passed(result, suite):
         codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)
         if isinstance(result, dict) and re.fullmatch(r"[a-z_]{1,64}", str(result.get("error"))):
             codes.append(result["error"])
@@ -359,7 +401,7 @@ def parse_smoke(output, returncode, sdk=False, minimal=False):
     return reports[0]
 
 
-def parse_benchmark(output, returncode):
+def parse_benchmark(output, returncode, *, core=False):
     parts = output.split("HOMESTEAD_BENCH ")
     if len(parts) != 2 or returncode or "Power down" not in parts[1]:
         raise RuntimeError(f"VM benchmark failed: exit={returncode}, reports={len(parts)-1}")
@@ -380,6 +422,10 @@ def parse_benchmark(output, returncode):
             raise RuntimeError("Inconsistent CPU ticks in VM measurements")
     if "core_main_pid" in report and (type(report["core_main_pid"]) is not int or report["core_main_pid"] != 0):
         raise RuntimeError("Unexpected persistent Core process")
+    if core and (report["native"] is not True
+                 or not {"sample_ticks", "busy_ticks", "core_main_pid", "capabilities_us", "homestead_bytes"} <= report.keys()
+                 or any(type(report.get(k)) is not int or report[k] <= 0 for k in ("manager_bytes", "running_services"))):
+        raise RuntimeError("Incomplete Core benchmark measurements")
     if "capabilities_us" in report or "homestead_bytes" in report:
         samples = report.get("capabilities_us")
         if (type(report.get("homestead_bytes")) is not int or report["homestead_bytes"] <= 0
@@ -430,6 +476,25 @@ def read_report(path):
     return data
 
 
+def completed_reports(directory, run):
+    """Read exactly the numbered boots declared by one same-image run."""
+    count = run.get("runs")
+    images = run.get("images")
+    if (directory.is_symlink() or type(count) is not int or not 1 <= count <= 10
+            or run.get("profile") not in ("core", "engineering")
+            or not isinstance(images, dict) or set(images) != {"bzImage", "rootfs.ext2"}
+            or not all(isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v)
+                       for v in (run.get("revision"), *images.values()))):
+        raise ValueError("Invalid VM run marker")
+    names = ["report.json", *(f"report-{i}.json" for i in range(2, count + 1))]
+    if {p.name for p in directory.glob("report*.json")} != set(names):
+        raise ValueError("Incomplete or unexpected reports for this VM run")
+    rows = [read_report(directory / name) for name in names]
+    if any(row.get(k) != run[k] for row in rows for k in ("profile", "revision")):
+        raise ValueError("VM report mismatch")
+    return rows
+
+
 def evidence(artifacts, prepared, anchor=None, minimum=None):
     """Recheck completed reports for this exact pair of pristine images."""
     passed = {}
@@ -443,15 +508,12 @@ def evidence(artifacts, prepared, anchor=None, minimum=None):
             if any(run.get(k) != prepared[k] for k in ("profile", "revision", "images")):
                 continue
             suite, count = run.get("suite"), run.get("runs")
-            if (suite not in ("smoke", "benchmark", "cycle", "sdk", "verified-boot", *QA_CHECKS) or type(count) is not int
-                    or not 1 <= count <= 10 or (suite == "cycle" and count != 3)
+            if (suite not in ("smoke", "benchmark", "cycle", "sdk", "verified-boot", *QA_CHECKS)
+                    or (suite == "cycle" and count != 3)
                     or (suite == "verified-boot" and count != 1)
                     or (suite == "benchmark" and count < 3)):
                 continue
-            for index in range(1, count + 1):
-                report = read_report(marker.with_name("report.json" if index == 1 else f"report-{index}.json"))
-                if any(report.get(k) != prepared[k] for k in ("profile", "revision")):
-                    raise ValueError("Report mismatch")
+            for index, report in enumerate(completed_reports(marker.parent, run), 1):
                 if suite in QA_CHECKS:
                     serial = "HOMESTEAD_QA " + json.dumps(report) + "\n"
                     if suite == "pilot":
@@ -479,7 +541,8 @@ def evidence(artifacts, prepared, anchor=None, minimum=None):
                             and report.get("workspace") != WORKSPACE_PHASES[index])):
                         raise ValueError("Invalid recovery report")
                 elif suite == "benchmark":
-                    parse_benchmark("HOMESTEAD_BENCH " + json.dumps(report) + "\nPower down", 0)
+                    parse_benchmark("HOMESTEAD_BENCH " + json.dumps(report) + "\nPower down", 0,
+                                    core=prepared["profile"] == "core")
                     if report["native"] is not True:
                         raise ValueError("Native benchmark required")
                 else:
@@ -516,11 +579,17 @@ def publish_directory(stage, destination):
         raise OSError(ctypes.get_errno(), "Cannot publish installation exclusively")
 
 
-def export_installation(args, revision):
+def checked_build(args, revision):
+    """The builder's export lookup hashes the two pristine files without copying them."""
     prepared = remote(args, "export", revision)
     if prepared["revision"] != revision or prepared["profile"] != args.profile:
         raise ValueError("Unexpected profile or revision")
     reports = evidence(ROOT / ".artifacts", prepared, getattr(args, "anchor", None), getattr(args, "generation", None))
+    return prepared, reports
+
+
+def export_installation(args, revision):
+    prepared, reports = checked_build(args, revision)
     destination = ROOT.parent / ("boot-" + args.boot_id)
     if destination.exists() or destination.is_symlink():
         raise ValueError("Refusing to replace a boot directory")
@@ -573,7 +642,7 @@ def verified_test(args, revision):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "forge-source", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "verified-boot", "verify-media", *QA_CHECKS])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "forge-source", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "verified-boot", "verify-media", "verify-evidence", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -588,26 +657,30 @@ def main():
     p.add_argument("--sdk", action="store_true", help="Attach optional read-only development media for smoke")
     p.add_argument("--with-forge", action="store_true", help="Include reviewed offline sources on SDK media")
     p.add_argument("--allow-download", action="store_true", help="Allow forge-source to fetch the pinned archive on cache miss")
+    p.add_argument("--component", choices=[r["component"] for r in FORGE_RECIPES],
+                   help="Verify one reviewed source. Required for an owner-approved download.")
     p.add_argument("--runs", type=int, choices=range(1, 11), default=1)
     args = p.parse_args()
-    if args.allow_download and args.action != "forge-source":
-        p.error("--allow-download applies only to forge-source")
+    if args.component and args.action != "forge-source":
+        p.error("--component applies only to forge-source")
+    if args.allow_download and (args.action != "forge-source" or not args.component):
+        p.error("--allow-download requires forge-source and an explicit --component")
     if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference", "forge-source"} and args.profile != "core":
         p.error("Isolated QA requires Core")
     if ((args.action in {"export", "verify-media"} and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
             (args.action not in {"export", "verify-media"} and args.boot_id is not None)):
         p.error("export and verify-media require --boot-id NNN")
-    core_export = args.action == "export" and args.profile == "core"
+    core_export = args.action in {"export", "verify-evidence"} and args.profile == "core"
     if args.action in {"verified-boot", "verify-media"} or core_export:
         if args.runs != 1 or not 1 <= (args.generation or 0) < 2**63:
             p.error("Specify one verified boot cycle and an explicit positive --generation")
     elif args.generation is not None:
-        p.error("Use --generation with verified-boot, verify-media or Core export")
+        p.error("Use --generation with verified-boot, verify-media, Core verify-evidence or export")
     if args.action == "verify-media" or core_export:
         if not re.fullmatch("[a-f0-9]{64}", args.anchor or ""):
             p.error("Core media requires an independent --anchor SHA256")
     elif args.anchor is not None:
-        p.error("Use --anchor with verify-media or Core export")
+        p.error("Use --anchor with verify-media, Core verify-evidence or export")
     if args.key_id and (args.action not in {"trust-init", "trust-rollover", "trust-retire"} or not re.fullmatch("[0-9a-f]{64}", args.key_id)):
         p.error("--key-id requires an explicit trust operation and the complete public key fingerprint")
     if args.action == "cycle" and args.runs != 1:
@@ -618,6 +691,11 @@ def main():
         p.error("--with-forge requires sdk on Core")
     if args.revision and (args.action not in {"smoke", "benchmark", "cycle", "sdk", "export", "verified-boot", *QA_CHECKS} or not re.fullmatch("[a-f0-9]{64}", args.revision)):
         p.error("--revision requires smoke, benchmark, cycle, export or sdk and a complete input digest")
+    if args.action == "verify-evidence":
+        revision, _ = inputs(profile=args.profile)
+        prepared, reports = checked_build(args, revision)
+        print(json.dumps(dict(profile=args.profile, revision=revision, images=prepared["images"], tests=reports)))
+        return
     if args.action == "verify-media":
         import verified_boot
         manifest = verified_boot.verify(ROOT.parent / ("boot-" + args.boot_id), args.anchor, args.generation)
@@ -708,7 +786,7 @@ def boot(args, directory, revision, parse, phase=0):
         raise RuntimeError("VM timeout; disposable QEMU process stopped, test failed") from None
     output = result.stdout.decode(errors="replace")
     report = (parse_qa(output, result.returncode, suite) if suite else parse_cycle(output, result.returncode, phase, encrypted) if phase else parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
-              if parse is parse_smoke else parse(output, result.returncode))
+              if parse is parse_smoke else parse(output, result.returncode, core=args.profile == "core"))
     if not phase and not suite and parse is parse_smoke:
         inventories = output.split("HOMESTEAD_INVENTORY ")[1:]
         if len(inventories) != 3:

@@ -2,7 +2,7 @@ import importlib.util
 import hashlib
 import io
 import json
-import math
+from forge_report import measurements
 from pathlib import Path
 import tarfile
 import tempfile
@@ -241,19 +241,77 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(data).hexdigest(),digest)
             Ed25519PublicKey.from_public_bytes(bytes.fromhex(signer)).verify((root/"COVENANT.SIG").read_bytes(),data)
 
+    def test_forge_benchmark_uses_the_selected_review_and_an_independent_answer(self):
+        metrics = measurements(host)
+        for field, name in (("binomial", "FORGE_QA"), ("dot", "DOT_QA")):
+            pin = getattr(host, name)
+            # Select the second reviewed case and give it a deliberately wrong
+            # claimed answer. The acceptance oracle must recompute the result.
+            cases = pin["cases"].copy()
+            cases[1] = cases[1] | {"expected": "12345"}
+            with self.subTest(tool=field), patch.object(host, name, pin | {"cases":cases, "benchmark":1}):
+                with self.assertRaises(RuntimeError):
+                    host.forge_measurements(metrics)
+                if field == "binomial":
+                    trial = metrics["benchmark"] | {"n":5, "k":2}
+                    selected = metrics | {"benchmark":trial, "result":"10"}
+                    claim = selected | {"result":"12345"}
+                else:
+                    dot = metrics["dot"]
+                    trial = dot["benchmark"] | {"length":3}
+                    selected = metrics | {"dot":dot | {"benchmark":trial}}
+                    results = dot["results"].copy()
+                    results[1] = results[1] | {"decimal":"12345"}
+                    claim = selected | {"dot":selected["dot"] | {"results":results}}
+                self.assertEqual(host.forge_measurements(selected), selected)
+                with self.assertRaises(RuntimeError):
+                    host.forge_measurements(claim)
+
+    def test_forge_summary_matches_complete_run_and_rechecks_guest_claims(self):
+        with patch.dict("sys.modules", {"homestead": host}):
+            summarize = load("summarize")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            marker = folder / "verified.json"
+            report = folder / "report.json"
+            identity = dict(profile="core", revision="a"*64, suite="forge")
+            pair = {"bzImage": "b"*64, "rootfs.ext2": "c"*64}
+            run = dict(identity, runs=1, images=pair)
+            row = dict(identity, passed=True, acceleration="hvf", measurements=measurements(host),
+                       checks=dict.fromkeys(host.QA_CHECKS["forge"], True))
+            report.write_text(json.dumps(row))
+            with self.assertRaises(ValueError):
+                summarize.summary(folder)
+            for change in (dict(runs=2), dict(revision="d"*64), dict(suite="benchmark"),
+                           dict(images={"bzImage": "b"*64}), dict(runs=True)):
+                marker.write_text(json.dumps(run | change))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    summarize.summary(folder)
+            marker.write_text(json.dumps(run))
+            for change in (dict(checks={}), dict(checks=row["checks"] | {"integer_oracle": False}),
+                           dict(error="numerical_mismatch")):
+                report.write_text(json.dumps(row | change))
+                with self.assertRaises((ValueError, RuntimeError)):
+                    summarize.summary(folder)
+            report.write_text(json.dumps(row))
+            (folder / "report-2.json").write_text(json.dumps(row))
+            with self.assertRaises(ValueError):
+                summarize.summary(folder)
+            marker.write_text(json.dumps(run | {"runs": 2}))
+            summary = summarize.summary(folder)
+            self.assertEqual(summary["images"], pair)
+            self.assertEqual(summary["dot_results"], 12)
+            self.assertEqual(summary["dot_batch_calls"], 2 * 7 * 256)
+            self.assertEqual(summary["dot_grouped_ns_per_result"]["median"], 1000/6)
+            self.assertEqual([summary[f"dot_grouped_{part}_overhead_ns"]["median"]
+                              for part in ("broker", "service", "worker")], [200, 500, 190])
+
     def test_forge_requires_signed_source_media_correct_result_and_complete_timings(self):
         cmd = host.qemu_command(Path("/vm"), "hvf", suite="forge")
         self.assertIn("file=/vm/native-sdk.ext2,if=virtio,format=raw,readonly=on", cmd)
         self.assertIn("homestead.suite=forge", cmd[cmd.index("-append")+1])
         self.assertEqual(cmd[cmd.index("-nic")+1], "none")
-        pin = json.loads((ROOT / "native/package/homestead-core/src/src/forge/recipe.json").read_bytes())
-        metrics = {name:pin[name] for name in ("binary_sha256","binary_bytes","archive_sha256")}
-        metrics.update(build=dict(peak_bytes=65536,elapsed_us=500,staged_bytes=1000000),
-                       benchmark=dict(cases=6,errors=0,n=512,k=256,iterations=256,
-                                      samples_ns=[1000]*7,peak_bytes=8096),
-                       result=str(math.comb(512,256)),direct_ns=[10]*11,total_ns=[200]*11,peaks=[4096]*11,
-                       grouped=dict(count=11, total_ns=1000, direct_ns=110, peak_bytes=4096),
-                       cancel_us=123,added_bytes=210000,store_bytes=[9000,210000,510000])
+        metrics = measurements(host)
         def parse(values):
             payload = dict(suite="forge",passed=True,error=None,measurements=values,
                            checks=dict.fromkeys(host.QA_CHECKS["forge"], True))
@@ -271,14 +329,33 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(report["grouped_results_per_second"]["median"],11_000_000)
         self.assertEqual(report["single_results_per_second"]["median"],5_000_000)
         self.assertEqual(report["qualification_results_per_second"]["median"],256_000_000)
+        self.assertEqual([report[f"single_{part}_overhead_ns"]["median"]
+                          for part in ("broker", "service", "worker")], [65,110,15])
+        self.assertEqual([report[f"grouped_{part}_overhead_ns"]["median"]
+                          for part in ("broker", "service", "worker")], [200,500,190])
         self.assertEqual((report["batch_calls"],report["calls"]),(1792,11))
         with self.assertRaises(ValueError):
             summarize.forge_summary([row,row | {"acceleration":"tcg"}])
-        previous = metrics | {"binary_sha256":host.FIRST_GMP}
+        previous = {k:v for k,v in metrics.items() if k not in ("dot","service_ns","worker_ns")}
+        previous["binary_sha256"] = host.FIRST_GMP
+        previous["grouped"] = {k:v for k,v in metrics["grouped"].items() if k not in ("worker_ns","service_ns")}
         self.assertEqual(summarize.forge_summary([row | {"measurements":previous}])["calls"],11)
         with self.assertRaises(RuntimeError):
             parse(previous)
+        dot = metrics["dot"]
         for change in [dict(result="1"), dict(binary_sha256="f"*64), dict(cancel_us=0),
+                       dict(dot=None), dict(dot=dot | {"results":[]}),
+                       dict(dot=dot | {"benchmark":dot["benchmark"] | {"errors":False}}),
+                       dict(dot=dot | {"benchmark":dot["benchmark"] | {"length":63}}),
+                       dict(dot=dot | {"results":[dict(length=True, decimal="0"), *dot["results"][1:]]}),
+                       dict(dot=dot | {"results":[dict(length=1, decimal="-0"), *dot["results"][1:]]}),
+                       dict(dot=dot | {"grouped":dot["grouped"] | {"direct_ns":301}}),
+                       dict(dot=dot | {"grouped":dot["grouped"] | {"count":True}}),
+                       dict(dot=dot | {"results":list(reversed(dot["results"]))}),
+                       dict(dot=dot | {"binary_sha256":metrics["binary_sha256"]}),
+                       dict(dot=dot | {"grouped":metrics["grouped"]}),
+                       dict(worker_ns=[10]*11), dict(service_ns=[201]*11),
+                       dict(grouped=metrics["grouped"] | {"service_ns":1}),
                        dict(grouped=metrics["grouped"] | {"count":10}),dict(grouped=None),
                        dict(direct_ns=[250]*11),dict(peaks=[1]*10),dict(total_ns=[True]*11),
                        dict(build=None),dict(benchmark=metrics["benchmark"] | {"errors":1}),
@@ -447,7 +524,9 @@ class WorkflowTests(unittest.TestCase):
                         row["workspace"] = ("sealed","reopened_interrupted","repaired_damaged_restored")[n-1]
                     else:
                         row.update(native=True, collector_bytes=1, multi_user_us=1, idle_used_kib=1, root_used_kib=1,
-                                   idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11)
+                                   idle_busy_pct=0, default_us=[1]*11, diagnostics_us=[1]*11, no_tools_us=[1]*11,
+                                   capabilities_us=[1]*11, homestead_bytes=1024, core_main_pid=0,
+                                   sample_ticks=6000, busy_ticks=0, manager_bytes=128, running_services=7)
                     path.write_text(json.dumps(row))
             # Core may never silently fall back to the old three-suite gate.
             for record in (prepared, dict(prepared, security_gates=False)):

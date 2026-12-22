@@ -234,10 +234,13 @@ def main():
     parser.add_argument("--media-revision")
     parser.add_argument("--with-forge", action="store_true")
     parser.add_argument("--allow-download", action="store_true")
+    parser.add_argument("--component")
     parser.add_argument("--recipe", required=True)
     args = parser.parse_args()
-    if args.allow_download and args.action != "forge-source":
-        parser.error("--allow-download applies only to forge-source")
+    if args.component and args.action != "forge-source":
+        parser.error("--component applies only to forge-source")
+    if args.allow_download and (args.action != "forge-source" or not args.component):
+        parser.error("--allow-download requires forge-source and an explicit --component")
     if args.action == "forge-source" and args.profile != "core":
         parser.error("Forge acquisition requires Core")
     if os.getuid() == 0:
@@ -317,10 +320,17 @@ def main():
         if args.action == "forge-source":
             import forge_media
             verify_source(source, workspace / (source.name + ".tar.xz"), recipe)
-            forge_media.verify_package(source)
-            files, cached = forge_media.acquire(workspace / "downloads", args.allow_download)
-            print(json.dumps(dict(verified=True, revision=args.revision, cached=cached,
-                                  archive_sha256=forge_media.PIN["archive_sha256"], members=len(files))))
+            reports = []
+            for pin in forge_media.RECIPES:
+                if args.component and args.component != pin["component"]:
+                    continue
+                forge_media.verify_package(source, pin)
+                files, cached = forge_media.acquire(workspace / "downloads", pin, args.allow_download)
+                reports.append(dict(component=pin["component"], cached=cached,
+                                    archive_sha256=pin["archive_sha256"], members=len(files)))
+            if not reports:
+                raise ValueError("Unreviewed Forge component")
+            print(json.dumps(dict(verified=True, revision=args.revision, sources=reports)))
             return
         if args.action in {"inference", "pilot-image"}:
             if not minimal:

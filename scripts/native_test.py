@@ -45,13 +45,16 @@ def main():
                            check=True, stdout=sys.stderr)
             subprocess.run(["cargo", "build", "--features", "fixture", "--offline", "--locked", "--quiet", "-j8"], cwd=core, check=True)
             os.environ["HOMESTEAD_CORE_BINARY"] = str((core / "target/debug/homestead-core").resolve())
+            os.environ["HOMESTEAD_TEST_BUILDROOT"] = str(output.parent)
         src = Path("native/package/homestead-hardware/src")
         subprocess.run(["c++", "-std=c++17", "-fsanitize=undefined,address", "-fno-sanitize-recover=all",
                         "-I", src, src / "smbios.cpp", "tests/smbios_test.cpp", "-o", "./smbios-test"], check=True)
         subprocess.run(["./smbios-test"], check=True)
         os.environ["HOMESTEAD_SCHEMA_SAMPLE"] = str(Path(tmp) / "sample.json")
-        subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests"], check=True, stdout=sys.stderr)
-        subprocess.run(["python3", "reference/test_hardware-v1.py"], check=True, stdout=sys.stderr)
+        # The toolchain PATH provides rustc, but its minimal Python omits
+        # lzma and TLS. Use the original builder interpreter for host checks.
+        subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], check=True, stdout=sys.stderr)
+        subprocess.run([sys.executable, "reference/test_hardware-v1.py"], check=True, stdout=sys.stderr)
         sys.stdout.buffer.write(Path("sample.json").read_bytes())
 
 

@@ -23,25 +23,35 @@ fn relevance(value: &str, query: &str) -> Option<u8> {
 }
 
 impl Context {
-    pub(super) fn discover(&self, pin: &Recipe, hw: &Hardware, query: &str) -> Result<Value> {
+    pub(super) fn discover(&self, pins: &[Recipe], hw: &Hardware, query: &str) -> Result<Value> {
         if !homestead_core::authority::search_query(query) {
             return fail("invalid_query");
         }
         let query = query.to_ascii_lowercase();
         let data = read_file(&self.base.join("forge/upstreams.json"), 131072)?;
-        if crypto::hash(&data)? != pin.index_sha256 {
+        let index = crypto::hash(&data)?;
+        if pins.iter().any(|p| p.index_sha256 != index) {
             return fail("upstream_index");
         }
         let entries: Vec<Entry> = serde_json::from_slice(&data)?;
         let active = self.current(hw, true)?;
         let mut cat = self.catalogue()?;
-        let approved = pin.approval(self)?;
-        let cached = cat.packages.contains_key(&pin.component);
-        if cached && cat.package(&pin.component)?.digest != approved.digest {
-            return fail("approval_mismatch");
+        let mut approvals = Catalogue::default();
+        approvals.load(&self.base.join("forge"), &self.keys)?;
+        let mut cached = Names::new();
+        for pin in pins {
+            let approved = pin.take_approval(&mut approvals)?;
+            if let Some(local) = cat.packages.get(&pin.component) {
+                if local.digest != approved.digest {
+                    return fail("approval_mismatch");
+                }
+                cached.insert(pin.component.clone());
+            } else {
+                cat.packages.insert(pin.component.clone(), approved);
+            }
         }
-        if !cached {
-            cat.packages.insert(pin.component.clone(), approved);
+        if !approvals.packages.is_empty() {
+            return fail("approval_mismatch");
         }
         let mut candidates = Vec::new();
         let mut hits = Vec::new();
@@ -49,8 +59,18 @@ impl Context {
             let quality =
                 relevance(&name, &query).or_else(|| relevance(&purpose, &query).map(|_| 3));
             if let Some(quality) = quality {
-                if name == pin.project {
-                    hits.push((false, quality, pin.component.clone()));
+                let start = hits.len();
+                for pin in pins
+                    .iter()
+                    .filter(|p| p.project == name && p.homepage == url)
+                {
+                    hits.push((
+                        !active.receipt.packages.contains_key(&pin.component),
+                        quality,
+                        pin.component.clone(),
+                    ));
+                }
+                if hits.len() != start {
                     continue;
                 }
                 candidates.push((
@@ -84,7 +104,7 @@ impl Context {
         for (_, quality, id) in hits.into_iter().take(64) {
             let p = cat.package(&id)?;
             let m = &p.manifest;
-            let reviewed = id == pin.component;
+            let reviewed = pins.iter().find(|pin| pin.component == id);
             let installed = active.receipt.packages.get(&id) == Some(&p.digest);
             let mut roots = active.receipt.selection.roots.clone();
             roots.insert(id.clone());
@@ -94,16 +114,16 @@ impl Context {
                 (0, "active".into())
             } else if !hw.compatible(m) {
                 (6, "incompatible_hardware".into())
-            } else if reviewed && !cat.packages.contains_key(&pin.source) {
+            } else if reviewed.is_some_and(|p| !cat.packages.contains_key(&p.source)) {
                 (3, "source_required".into())
             } else {
                 match plan {
                     Err(e) => (6, homestead_core::code(e.as_ref())),
                     Ok(plan) => {
                         cost = plan.bytes.saturating_sub(active.plan.bytes);
-                        if reviewed {
+                        if let Some(pin) = reviewed {
                             pin.check_source(cat.package(&pin.source)?, true)?;
-                            if cached {
+                            if cached.contains(&id) {
                                 (1, "cached".into())
                             } else {
                                 (2, "build_required".into())
@@ -116,10 +136,10 @@ impl Context {
                     }
                 }
             };
-            let mut value = json!({"id":id,"status":status,"kind":m.kind,"eligible":reviewed && rank<4,
+            let mut value = json!({"id":id,"status":status,"kind":m.kind,"eligible":reviewed.is_some() && rank<4,
                 "capabilities":m.capabilities,"dependencies":m.dependencies,"added_bytes":cost,
                 "manifest_sha256":p.digest});
-            if reviewed {
+            if let Some(pin) = reviewed {
                 value["provenance"] = json!({"project":pin.project,"url":pin.archive_url,
                     "archive_sha256":pin.archive_sha256,"license":pin.license,
                     "build_dependency":pin.sdk,"binary_bytes":pin.binary_bytes});

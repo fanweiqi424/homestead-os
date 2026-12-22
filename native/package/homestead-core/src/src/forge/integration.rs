@@ -26,8 +26,8 @@ fn budget(limits: Limits) -> Result<Budget> {
 
 // The exact SDK manifest is pinned, but a C build needs neither Rust nor
 // CMake nor C++ headers. The compiler sees only this read-only projection.
-fn input(path: &str) -> bool {
-    path.starts_with(PREFIX)
+fn input(prefix: &str, path: &str) -> bool {
+    path.starts_with(prefix)
         || matches!(path, "sdk/bin/gcc" | "sdk/bin/as" | "sdk/bin/ld")
         || path.starts_with("sdk/x86_64-homestead-linux-gnu/sysroot/")
         || path.starts_with("sdk/x86_64-homestead-linux-gnu/bin/")
@@ -104,13 +104,22 @@ impl Job {
     ) -> Result<(Vec<u8>, Value)> {
         let mut stats = Value::Null;
         let binary = if let Some(build) = &plan.build {
-            let (_stage, staged) = ctx.stage_inputs(&plan.cat, build, input, || self.check())?;
+            let prefix = pin.prefix();
+            let (_stage, staged) = ctx.stage_inputs(
+                &plan.cat,
+                build,
+                |path| input(&prefix, path),
+                || self.check(),
+            )?;
             self.phase("compiling")?;
             let start = Instant::now();
-            let result =
-                sandbox::run_with(None, Role::ForgeBuild, Vec::new(), &self.budget, || {
-                    self.check()
-                })?;
+            let result = sandbox::run_with(
+                None,
+                Role::ForgeBuild,
+                pin.component.as_bytes().to_vec(),
+                &self.budget,
+                || self.check(),
+            )?;
             let (header, binary) = result.split_first_chunk::<8>().ok_or("invalid_build")?;
             let peak = u64::from_le_bytes(*header);
             if !(1..=(self.budget.memory_mib << 20)).contains(&peak) {
@@ -128,10 +137,12 @@ impl Job {
         };
         pin.verify_binary(&binary)?;
         self.phase("testing")?;
-        let trial = sandbox::run_with(None, Role::ForgeTest, binary.clone(), &self.budget, || {
+        let mut payload = format!("{}\n", pin.component).into_bytes();
+        payload.extend_from_slice(&binary);
+        let trial = sandbox::run_with(None, Role::ForgeTest, payload, &self.budget, || {
             self.check()
         })?;
-        let benchmark = worker::validate(&trial, &self.budget)?;
+        let benchmark = worker::validate(pin, &trial, &self.budget)?;
         Ok((
             binary,
             json!({"component":pin.component,"plan_sha256":self.state.plan_sha256,
@@ -292,7 +303,7 @@ impl Context {
     }
     pub(super) fn undo_forge(
         &self,
-        pin: &Recipe,
+        pins: &[Recipe],
         hw: &Hardware,
         generation: &str,
     ) -> Result<Value> {
@@ -304,7 +315,11 @@ impl Context {
         let previous = self.pointer("previous")?.ok_or("no_previous_generation")?;
         let prior = self.inspect(&previous, hw, true)?;
         let mut expected = prior.receipt.selection;
-        if active.receipt.previous.as_deref() != Some(previous.as_str())
+        let mut added = active.receipt.selection.roots.difference(&expected.roots);
+        let component = added.next().ok_or("unrelated_generation")?;
+        let pin = select(pins, component).map_err(|_| "unrelated_generation")?;
+        if added.next().is_some()
+            || active.receipt.previous.as_deref() != Some(previous.as_str())
             || !expected.roots.insert(pin.component.clone())
             || expected != active.receipt.selection
             || active.receipt.packages.get(&pin.component) != Some(&pin.approval(self)?.digest)
@@ -334,15 +349,16 @@ mod tests {
             "sdk/bin/g++",
             "sdk/lib/rustlib/a",
             "services/demo",
+            "share/forge/openblas/kernel/x86_64/ddot.c",
         ] {
-            assert!(!input(name));
+            assert!(!input("share/forge/gmp/", name));
         }
         for name in [
             "sdk/bin/gcc",
             "sdk/lib/gcc/include/a",
             "share/forge/gmp/mini-gmp/binomial.c",
         ] {
-            assert!(input(name));
+            assert!(input("share/forge/gmp/", name));
         }
     }
 }

@@ -31,11 +31,11 @@ fn denied(action: &Value, code: &str) -> Result<bool> {
     let value = security::call(MANAGER, &["forge"], &request(action))?;
     Ok(value["ok"] == false && value["error"] == code)
 }
-fn plan() -> Result<Value> {
-    forge(json!({"op":"plan","component":COMPONENT}))
+fn plan(component: &str) -> Result<Value> {
+    forge(json!({"op":"plan","component":component}))
 }
 fn job(plan: &Value, percent: u16) -> Result<Value> {
-    Ok(json!({"op":"integrate","component":COMPONENT,
+    Ok(json!({"op":"integrate","component":plan["component"],
         "job":private::random().map_err(|_|"job")?,"plan_sha256":plan["plan_sha256"],
         "limits":{"cpu_percent":percent,"memory_mib":256,"reserve_mib":512,"tasks":16,"runtime_seconds":90}}))
 }
@@ -161,7 +161,7 @@ fn cancellation(checks: &mut Checks, plan: &Value) -> Result<u64> {
 fn tamper_source(license: &str) -> Result<bool> {
     // Only a private copy of the actual signed source bundle is changed.
     let dir = "/run/forge-damaged";
-    output("cp", &["-a", "/run/homestead-sdk/forge", dir])?;
+    output("cp", &["-a", "/run/homestead-sdk/forge/gmp", dir])?;
     let file = Path::new(dir).join("objects").join(license);
     let mut bytes = fs::read(&file).map_err(|_| "license_read")?;
     bytes[0] ^= 1;
@@ -186,9 +186,182 @@ fn block(digest: &str, value: bool) -> Result<()> {
     Ok(())
 }
 
+fn acquire_request(pin: &Value) -> Value {
+    json!({"op":"acquire","component":pin["component"],
+        "archive_sha256":pin["archive_sha256"],"license":pin["license"]})
+}
+
+fn group_metrics(result: &Value, elapsed: u64, count: usize) -> Value {
+    json!({"count":count,"total_ns":elapsed,"direct_ns":result["elapsed_ns"],
+           "worker_ns":result["worker_ns"],"service_ns":result["service_ns"],
+           "peak_bytes":result["peak_bytes"]})
+}
+
+fn qualification(built: &Value) -> Value {
+    json!({"build":built["build"],"benchmark":built["benchmark"],
+        "binary_bytes":built["binary_bytes"],"binary_sha256":built["binary_sha256"],
+        "archive_sha256":built["archive_sha256"],"added_bytes":built["added_bytes"]})
+}
+
+// Exercise the same owner actions, detached SDK, broker and recovery paths
+// with a second numerical contract. Integer arithmetic provides an independent
+// oracle for the double-precision x86-64 kernel.
+fn dot(checks: &mut Checks, initial: &Value, pin: &Value, gmp: &Value) -> Result<Value> {
+    let id = pin["component"].as_str().ok_or("dot_pin")?;
+    let tree = Path::new(CURRENT).join("tree");
+    let found = forge(json!({"op":"discover","query":"math.dot"}))?;
+    let mut wrong = acquire_request(gmp);
+    wrong["component"] = json!(id);
+    check(
+        checks,
+        "recipe_binding",
+        found["candidates"][0]["id"] == id
+            && found["candidates"][0]["status"] == "source_required"
+            && denied(&wrong, "approval_mismatch")?,
+    )?;
+    fs::remove_dir(MEDIA).map_err(|_| "sdk_mountpoint")?;
+    mount_sdk()?;
+    let acquire = acquire_request(pin);
+    let header = pin["adapters"]["common.h"].as_str().ok_or("dot_header")?;
+    block(header, true)?;
+    check(checks, "adapter_block", denied(&acquire, "blocked_digest")?)?;
+    block(header, false)?;
+    let added = forge(acquire.clone())?;
+    let p = plan(id)?;
+    let order = p["build"]["order"].as_array().ok_or("dot_graph")?;
+    check(
+        checks,
+        "dot_acquisition",
+        added["acquired"]["packages"] == 1
+            && added["acquired"]["objects"] == 5
+            && forge(acquire)?["cached"] == true
+            && core(&["capabilities"])? == *initial
+            && order.len() == 2
+            && order.contains(&pin["source"])
+            && order.contains(&json!(SDK))
+            && p["runtime"]["capabilities"]["build.gcc"].is_null()
+            && p["runtime"]["capabilities"]["math.dot"] == id,
+    )?;
+    let mut mixed = job(&p, 25)?;
+    mixed["component"] = json!(COMPONENT);
+    check(checks, "cross_recipe_plan", denied(&mixed, "stale_plan")?)?;
+    let built = forge(job(&p, 25)?)?;
+    let generation = &built["generation"];
+    output("umount", &[MEDIA])?;
+    let elf = fs::read(tree.join("bin/openblas-dot")).map_err(|_| "dot_binary")?;
+    check(
+        checks,
+        "dot_activation",
+        built["evidence_saved"] == true
+            && built["reused"] == false
+            && built["binary_sha256"] == pin["binary_sha256"]
+            && built["benchmark"]["errors"] == 0
+            && built["binary_sha256"] == crypto::hash(&elf).map_err(|_| "hash")?
+            && core(&["verify"])?["verified_payloads"] == true
+            && tree.join("share/forge/openblas/LICENSE").is_file()
+            && !tree.join("sdk").exists()
+            && !tree.join("bin/gmp-binomial").exists(),
+    )?;
+    let mut inputs = Vec::new();
+    let mut expected = Vec::new();
+    for case in pin["cases"].as_array().ok_or("dot_cases")? {
+        let input = &case["input"];
+        let x = input["x"].as_array().ok_or("dot_input")?;
+        let y = input["y"].as_array().ok_or("dot_input")?;
+        let mut sum = 0i64;
+        for (a, b) in x.iter().zip(y) {
+            sum += a.as_i64().ok_or("dot_input")? * b.as_i64().ok_or("dot_input")?;
+        }
+        inputs.push(input);
+        expected.push(json!({"length":x.len(),"decimal":sum.to_string()}));
+    }
+    let action = json!({"tool":"forge_dot","generation":generation,"inputs":inputs});
+    let mut invalid = action.clone();
+    invalid["inputs"] = json!([{"x":[1,2],"y":[1]}]);
+    let bad = json!({"project":"engineering","action":invalid});
+    check(
+        checks,
+        "dot_length_guard",
+        security::call(TOOLS, &["invoke"], bad.to_string().as_bytes())?["error"]
+            == "invalid_action",
+    )?;
+    let warm = security::invoke(action.clone())?;
+    let start = Instant::now();
+    let result = security::invoke(action.clone())?;
+    let elapsed = start.elapsed().as_nanos() as u64;
+    check(
+        checks,
+        "integer_oracle",
+        result["generation"] == *generation
+            && result["component"] == id
+            && result["results"] == json!(expected)
+            && warm["results"] == result["results"],
+    )?;
+    let mut boundary = action.clone();
+    boundary["inputs"] = json!([{"x":vec![i16::MIN;256],"y":vec![i16::MIN;256]}]);
+    check(
+        checks,
+        "dot_boundary",
+        security::invoke(boundary)?["results"] == json!([{"length":256,"decimal":"274877906944"}]),
+    )?;
+    forge(json!({"op":"rollback","generation":generation}))?;
+    check(
+        checks,
+        "dot_rollback",
+        core(&["capabilities"])? == *initial
+            && !tree.join("bin/openblas-dot").exists()
+            && security::decision(action.clone())?["error"] == "stale_generation",
+    )?;
+
+    // No SDK is mounted. Requalify both from cache and undo only the last root.
+    let first = forge(job(&plan(COMPONENT)?, 25)?)?;
+    let prior = core(&["capabilities"])?;
+    let both = forge(job(&plan(id)?, 25)?)?;
+    let caps = core(&["capabilities"])?;
+    let mut retry = action;
+    retry["generation"] = both["generation"].clone();
+    check(
+        checks,
+        "coexisting_providers",
+        first["reused"] == true
+            && both["reused"] == true
+            && both["build"].is_null()
+            && caps["capabilities"]["math.binomial"] == COMPONENT
+            && caps["capabilities"]["math.dot"] == id
+            && security::invoke(retry)?["results"] == result["results"],
+    )?;
+    forge(json!({"op":"rollback","generation":both["generation"]}))?;
+    check(
+        checks,
+        "scoped_rollback",
+        core(&["capabilities"])? == prior
+            && tree.join("bin/gmp-binomial").is_file()
+            && !tree.join("bin/openblas-dot").exists(),
+    )?;
+    core(&["remove", "gmp-binomial"])?;
+    check(
+        checks,
+        "restored_selection",
+        core(&["capabilities"])?["capabilities"] == initial["capabilities"],
+    )?;
+    let mut report = qualification(&built);
+    report["results"] = result["results"].clone();
+    report["grouped"] = group_metrics(&result, elapsed, expected.len());
+    Ok(report)
+}
+
 pub(super) fn run(checks: &mut Checks) -> Result<Value> {
-    let pin: Value =
+    let book: Value =
         serde_json::from_slice(include_bytes!("../../forge/recipe.json")).map_err(|_| "pin")?;
+    let pins = book["recipes"].as_array().ok_or("pin")?;
+    let pin = pins
+        .iter()
+        .find(|p| p["component"] == COMPONENT)
+        .ok_or("pin")?;
+    let second = pins
+        .iter()
+        .find(|p| p["tool"] == "forge_dot")
+        .ok_or("dot_pin")?;
     let digest = pin["binary_sha256"].as_str().ok_or("pin")?;
     let initial = core(&["capabilities"])?;
     let baseline = used()?;
@@ -197,6 +370,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         "offline_core",
         initial["capabilities"]["storage.virtio"] == "virtio-storage@1.0.0"
             && initial["capabilities"]["math.binomial"].is_null()
+            && initial["capabilities"]["math.dot"].is_null()
             && !Path::new("/usr/bin/gcc").exists()
             && !Path::new(CURRENT).join("tree/sdk").exists()
             && !Path::new("/usr/lib/homestead-fixture").exists(),
@@ -212,7 +386,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
             && forge(json!({"op":"discover","query":"FFT"}))?["candidates"][0]["status"]
                 == "review_required",
     )?;
-    let acquire = json!({"op":"acquire","component":COMPONENT,"archive_sha256":pin["archive_sha256"],"license":pin["license"]});
+    let acquire = acquire_request(pin);
     let mut unpriv = Command::new(MANAGER)
         .arg("forge")
         .gid(65534)
@@ -280,7 +454,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
             && core(&["capabilities"])? == initial,
     )?;
     let after_source = used()?;
-    let p = plan()?;
+    let p = plan(COMPONENT)?;
     check(
         checks,
         "compiler_graph",
@@ -353,6 +527,8 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
     let mut total_ns = Vec::new();
     let mut direct_ns = Vec::new();
     let mut peaks = Vec::new();
+    let mut service_ns = Vec::new();
+    let mut worker_ns = Vec::new();
     let mut reference = String::new();
     for i in 0..12 {
         let start = Instant::now();
@@ -373,6 +549,8 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         }
         total_ns.push(elapsed);
         direct_ns.push(result["elapsed_ns"].as_u64().ok_or("runtime")?);
+        service_ns.push(result["service_ns"].as_u64().ok_or("service_time")?);
+        worker_ns.push(result["worker_ns"].as_u64().ok_or("worker_time")?);
         peaks.push(result["peak_bytes"].as_u64().ok_or("runtime_memory")?);
     }
     check(
@@ -430,8 +608,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         "equal_work",
         result["results"] == expected && result["generation"] == *generation,
     )?;
-    let grouped = json!({"count":11,"total_ns":group_ns,"direct_ns":result["elapsed_ns"],
-        "peak_bytes":result["peak_bytes"]});
+    let grouped = group_metrics(&result, group_ns, 11);
     block(digest, true)?;
     check(
         checks,
@@ -455,7 +632,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
             && !tree.join("bin/gmp-binomial").exists()
             && security::decision(old)?["error"] == "provider_inactive",
     )?;
-    let cached = plan()?;
+    let cached = plan(COMPONENT)?;
     let reused = forge(job(&cached, 25)?)?;
     check(
         checks,
@@ -481,6 +658,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         "damaged_artifact",
         refused && core(&["capabilities"])? == initial,
     )?;
+    let second = dot(checks, &initial, second, pin)?;
     let journal =
         Journal::open(&Path::new(STATE).join("forge/audit")).map_err(|_| "forge_journal")?;
     check(
@@ -489,7 +667,7 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
         journal
             .recent("forge_commit")
             .map_err(|_| "commit_journal")?
-            == 2
+            == 5
             && journal.recent("forge_abort").map_err(|_| "abort_journal")? == 2,
     )?;
     security::run_cli(&["lock"], b"")?;
@@ -501,11 +679,16 @@ pub(super) fn run(checks: &mut Checks) -> Result<Value> {
                 .trim()
                 .is_empty(),
     )?;
-    Ok(
-        json!({"build":built["build"],"benchmark":built["benchmark"],
-        "binary_bytes":built["binary_bytes"],"binary_sha256":built["binary_sha256"],
-        "archive_sha256":built["archive_sha256"],"added_bytes":built["added_bytes"],
-        "store_bytes":[baseline,after_source,after_install],"cancel_us":cancel_us,
-        "result":reference,"total_ns":total_ns,"direct_ns":direct_ns,"peaks":peaks,"grouped":grouped}),
-    )
+    let mut report = qualification(&built);
+    report["store_bytes"] = json!([baseline, after_source, after_install]);
+    report["cancel_us"] = json!(cancel_us);
+    report["result"] = json!(reference);
+    report["total_ns"] = json!(total_ns);
+    report["direct_ns"] = json!(direct_ns);
+    report["worker_ns"] = json!(worker_ns);
+    report["service_ns"] = json!(service_ns);
+    report["peaks"] = json!(peaks);
+    report["grouped"] = grouped;
+    report["dot"] = second;
+    Ok(report)
 }

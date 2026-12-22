@@ -9,13 +9,45 @@ use crate::{
     store::{Active, Selection},
     Context, Result,
 };
-use homestead_core::private;
+use homestead_core::{
+    authority::{Binomial, Dot, Tool},
+    private,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
-const RECIPE: &[u8] = include_bytes!("forge/recipe.json");
-const PREFIX: &str = "share/forge/gmp/";
+// Only compiled-in reviews can select code. Detached metadata is compared
+// with one fully expanded recipe, never interpreted as compiler arguments.
+const BOOK: &[u8] = include_bytes!("forge/recipe.json");
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Book {
+    common: serde_json::Map<String, Value>,
+    recipes: Vec<serde_json::Map<String, Value>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Input {
+    Binomial(Binomial),
+    Dot(Dot),
+}
+impl Input {
+    fn valid(&self, tool: Tool) -> bool {
+        match self {
+            Self::Binomial(p) => tool == Tool::ForgeBinomial && p.valid(),
+            Self::Dot(p) => tool == Tool::ForgeDot && p.valid(),
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    input: Input,
+    expected: String,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -24,32 +56,139 @@ struct Recipe {
     component: String,
     source: String,
     capability: String,
+    source_capability: String,
+    package: String,
     project: String,
     homepage: String,
+    archive: String,
+    archive_prefix: String,
     archive_url: String,
+    download_url: String,
     archive_bytes: u64,
     archive_sha256: String,
     license: String,
+    license_files: Vec<String>,
     members: BTreeMap<String, String>,
-    adapter_sha256: String,
+    directory: String,
+    adapters: BTreeMap<String, String>,
+    units: Vec<String>,
     sdk: String,
     sdk_sha256: String,
     flags: Vec<String>,
     binary_sha256: String,
     binary_bytes: u64,
     index_sha256: String,
+    tool: Tool,
+    cases: Vec<Case>,
+    benchmark: usize,
 }
+
+fn recipes() -> Result<Vec<Recipe>> {
+    let book: Book = serde_json::from_slice(BOOK)?;
+    if !(1..=32).contains(&book.recipes.len()) {
+        return fail("invalid_recipe");
+    }
+    let mut components = Names::new();
+    let mut packages = Names::new();
+    let mut sources = Names::new();
+    book.recipes
+        .into_iter()
+        .map(|mut row| {
+            for (name, value) in &book.common {
+                if row.insert(name.clone(), value.clone()).is_some() {
+                    return fail("recipe_override");
+                }
+            }
+            let pin: Recipe = serde_json::from_value(Value::Object(row))?;
+            if !components.insert(pin.component.clone())
+                || !packages.insert(pin.package.clone())
+                || !sources.insert(pin.source.clone())
+            {
+                return fail("duplicate_recipe");
+            }
+            pin.validate()?;
+            Ok(pin)
+        })
+        .collect()
+}
+
+fn select<'a>(pins: &'a [Recipe], component: &str) -> Result<&'a Recipe> {
+    pins.iter()
+        .find(|p| p.component == component)
+        .ok_or_else(|| "unreviewed_component".into())
+}
+
 impl Recipe {
+    fn validate(&self) -> Result<()> {
+        use crate::catalogue::{safe_path, split, token};
+        split(&self.component)?;
+        split(&self.source)?;
+        split(&self.sdk)?;
+        if self.schema != 1
+            || !token(&self.package)
+            || !safe_path(&self.directory)
+            || !token(&self.capability)
+            || !token(&self.source_capability)
+            || self.license_files.is_empty()
+            || self
+                .license_files
+                .iter()
+                .any(|k| !self.members.contains_key(k))
+            || self.members.keys().any(|k| !safe_path(k))
+            || self.adapters.is_empty()
+            || self.adapters.keys().any(|name| {
+                !token(name)
+                    || self
+                        .members
+                        .contains_key(&format!("{}/{name}", self.directory))
+            })
+            || self.units.is_empty()
+            || self.units.iter().any(|u| {
+                !token(u)
+                    || !u.ends_with(".c")
+                    || !(self.adapters.contains_key(u)
+                        || self
+                            .members
+                            .contains_key(&format!("{}/{u}", self.directory)))
+            })
+            || !(1..=131064).contains(&self.binary_bytes)
+            || !(1..=16).contains(&self.cases.len())
+            || self.benchmark >= self.cases.len()
+            || self.cases.iter().any(|case| !case.input.valid(self.tool))
+        {
+            return fail("invalid_recipe");
+        }
+        Ok(())
+    }
+    fn prefix(&self) -> String {
+        format!("share/forge/{}/", self.package)
+    }
+    fn executable(&self) -> Result<String> {
+        Ok(format!(
+            "bin/{}",
+            crate::catalogue::split(&self.component)?.0
+        ))
+    }
+    fn digest(&self) -> Result<String> {
+        // serde_json's sorted object keys match the packager's canonical encoding.
+        crypto::hash(&serde_json::to_vec(&serde_json::to_value(self)?)?)
+    }
     fn screen(&self, rules: &homestead_core::content::Rules) -> Result<()> {
+        let digest = self.digest()?;
         rules.allow_digests(
             [
                 self.archive_sha256.as_str(),
-                self.adapter_sha256.as_str(),
                 self.binary_sha256.as_str(),
                 self.sdk_sha256.as_str(),
+                &digest,
             ]
             .into_iter()
-            .chain(self.members.values().map(String::as_str)),
+            .chain(
+                self.members
+                    .values()
+                    .chain(self.adapters.values())
+                    .map(String::as_str),
+            ),
         )
     }
     fn verify_binary(&self, binary: &[u8]) -> Result<()> {
@@ -58,31 +197,24 @@ impl Recipe {
         }
         Ok(())
     }
-    fn load() -> Result<Self> {
-        Ok(serde_json::from_slice(RECIPE)?)
-    }
-    fn select(&self, component: &str) -> Result<()> {
-        if component != self.component {
-            return fail("unreviewed_component");
-        }
-        Ok(())
-    }
     fn approval(&self, ctx: &Context) -> Result<Package> {
         let mut approved = Catalogue::default();
         approved.load(&ctx.base.join("forge"), &ctx.keys)?;
+        self.take_approval(&mut approved)
+    }
+    fn take_approval(&self, approved: &mut Catalogue) -> Result<Package> {
         let p = approved
             .packages
             .remove(&self.component)
             .ok_or("missing_approval")?;
         let m = &p.manifest;
-        if !approved.packages.is_empty()
-            || !plain(m)
+        if !plain(m)
             || m.kind != "tool"
             || m.capabilities != [self.capability.as_str()]
             || m.dependencies != [self.source.as_str()]
             || m.cpu_flags != ["sse2"]
             || m.files.len() != 1
-            || m.files[0].path != "bin/gmp-binomial"
+            || m.files[0].path != self.executable()?
             || !m.files[0].executable
             || m.files[0].sha256 != self.binary_sha256
             || m.files[0].size != self.binary_bytes
@@ -98,18 +230,21 @@ impl Recipe {
         if m.id() != self.source
             || !plain(m)
             || m.kind != "library"
-            || m.capabilities != ["source.mini-gmp"]
+            || m.capabilities != [self.source_capability.as_str()]
             || !m.dependencies.is_empty()
             || !m.cpu_flags.is_empty()
-            || m.files.len() != self.members.len() + 2
+            || m.files.len() != self.members.len() + self.adapters.len() + 1
         {
             return fail("source_pin");
         }
         let mut expected = self.members.clone();
-        expected.insert("mini-gmp/binomial.c".into(), self.adapter_sha256.clone());
-        expected.insert("recipe.json".into(), crypto::hash(RECIPE)?);
+        for (name, digest) in &self.adapters {
+            expected.insert(format!("{}/{name}", self.directory), digest.clone());
+        }
+        expected.insert("recipe.json".into(), self.digest()?);
+        let prefix = self.prefix();
         for file in &m.files {
-            let key = file.path.strip_prefix(PREFIX).ok_or("source_pin")?;
+            let key = file.path.strip_prefix(&prefix).ok_or("source_pin")?;
             if file.executable
                 || !(1..=131072).contains(&file.size)
                 || expected.remove(key).as_ref() != Some(&file.sha256)
@@ -179,7 +314,7 @@ impl Resolved {
     fn fingerprint(&self, pin: &Recipe) -> Result<String> {
         crypto::hash(&serde_json::to_vec(&(
             "homestead.forge.plan.v1",
-            crypto::hash(RECIPE)?,
+            pin.digest()?,
             &self.active.receipt.generation,
             &self.active.receipt.packages,
             &self.cat.package(&pin.source)?.digest,
@@ -303,12 +438,12 @@ impl Context {
         if request.schema != 1 {
             return fail("invalid_forge_request");
         }
-        let pin = Recipe::load()?;
+        let pins = recipes()?;
         match request.action {
-            RequestAction::Discover { query } => self.discover(&pin, hw, &query),
+            RequestAction::Discover { query } => self.discover(&pins, hw, &query),
             RequestAction::Plan { component } => {
-                pin.select(&component)?;
-                self.resolve_forge(&pin, hw)?.report(&pin)
+                let pin = select(&pins, &component)?;
+                self.resolve_forge(pin, hw)?.report(pin)
             }
             RequestAction::Integrate {
                 component,
@@ -317,8 +452,8 @@ impl Context {
                 limits,
             } => {
                 self.forge_owner()?;
-                pin.select(&component)?;
-                self.integrate(&pin, hw, &plan_sha256, job, limits)
+                let pin = select(&pins, &component)?;
+                self.integrate(pin, hw, &plan_sha256, job, limits)
             }
             RequestAction::Status {} => {
                 self.forge_owner()?;
@@ -330,7 +465,7 @@ impl Context {
             }
             RequestAction::Rollback { generation } => {
                 self.forge_owner()?;
-                self.undo_forge(&pin, hw, &generation)
+                self.undo_forge(&pins, hw, &generation)
             }
             RequestAction::Acquire {
                 component,
@@ -338,11 +473,11 @@ impl Context {
                 license,
             } => {
                 self.forge_owner()?;
-                pin.select(&component)?;
+                let pin = select(&pins, &component)?;
                 if archive_sha256 != pin.archive_sha256 || license != pin.license {
                     return fail("approval_mismatch");
                 }
-                self.screen_forge(&pin)?;
+                self.screen_forge(pin)?;
                 let _lock = self.lock(Operation::Catalogue)?;
                 let approved = pin.approval(self)?;
                 if !hw.compatible(&approved.manifest) {
@@ -352,7 +487,7 @@ impl Context {
                     pin.check_source(p, true)?;
                     return Ok(json!({"source":pin.source,"manifest":p.digest,"cached":true}));
                 }
-                let media = self.forge_media()?.join("forge");
+                let media = self.forge_media()?.join("forge").join(&pin.package);
                 let acquired = self.import_locked(&media, |cat| {
                     if cat.packages.len() != 1 {
                         return fail("source_pin");
