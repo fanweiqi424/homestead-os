@@ -134,6 +134,7 @@ class VerifiedBootTests(unittest.TestCase):
                 ("forge", "report.json", lambda r: r["measurements"]["dot"]["results"][0].update(decimal="1")),
                 ("forge", "report.json", lambda r: r["checks"].pop("compiler_isolated")),
                 ("forge", "verified.json", lambda r: r.update(images={**r["images"], "rootfs.ext2":"f"*64})),
+                ("forge", "verified.json", lambda r: r.update(suite="forge-compare")),
                 ("forge", "report.json", lambda r: r["measurements"]["dot"]["benchmark"].update(errors=1)),
                 ("benchmark", "report-2.json", lambda r: (r.pop("capabilities_us"), r.pop("homestead_bytes"))),
                 ("cycle", "report-3.json", lambda r: r.update(workspace="restored")),

@@ -26,6 +26,11 @@ def main():
                 raise ValueError("Only regular test sources allowed")
             archive.extractall(filter="data")
         core = Path("native/package/homestead-core/src")
+        if sys.argv[2] == "forge-compare":
+            sys.path[:0] = [str(core.parent), "scripts"]
+            from forge_compare import compile_probe
+            sys.stdout.buffer.write(compile_probe(output, core.parent))
+            return
         if sys.argv[2] == "forge-test":
             sys.path.insert(0, str(core.parent))
             from forge_media import check_reference

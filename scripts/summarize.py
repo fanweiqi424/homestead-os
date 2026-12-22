@@ -82,6 +82,9 @@ def summary(directory):
         if any("profile" in r or "suite" in r or "homestead_bytes" in r for r in rows):
             raise ValueError("Missing completed VM run marker")
         run = {"suite": "benchmark"}
+    if run.get("suite") == "forge-compare":
+        import forge_compare
+        return dict(forge_compare.summary(rows, describe), images=run["images"])
     if run.get("suite") == "forge":
         for row in rows:
             checks, metrics = row.get("checks"), row.get("measurements")

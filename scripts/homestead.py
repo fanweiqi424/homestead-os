@@ -27,6 +27,16 @@ DOT_QA = next(p for p in FORGE_RECIPES if p["tool"] == "forge_dot")
 FIRST_GMP = "f4473ba95c66b4ccd93c124edf826933a7c1c9c629fcf737f0a4b0862a3825fa"
 
 
+def unique_fields(items):
+    fields = dict(items)
+    if len(fields) != len(items):
+        raise ValueError("Duplicate field in VM evidence")
+    return fields
+
+
+REPORT_JSON = json.JSONDecoder(object_pairs_hook=unique_fields)
+
+
 def inputs(root=ROOT, tests=False, profile="core"):
     if profile not in ("core", "engineering"):
         raise ValueError("Unknown build profile")
@@ -39,7 +49,7 @@ def inputs(root=ROOT, tests=False, profile="core"):
         files.extend(p for p in (root / directory).rglob("*") if not p.is_dir())
     if tests:
         files.extend([root / "homestead_defconfig", root / "build/core_defconfig"])
-        for pattern in ("tests/*.py", "tests/*.cpp", "scripts/*.py", "scripts/*.rs", "schemas/*.json", "reference/*.py"):
+        for pattern in ("tests/*.py", "tests/*.c", "tests/*.cpp", "scripts/*.py", "scripts/*.rs", "schemas/*.json", "reference/*.py"):
             files.extend(f for f in root.glob(pattern) if f not in files)
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w", format=tarfile.USTAR_FORMAT) as tar:
@@ -137,6 +147,8 @@ def native_test(args):
     if run.returncode:
         raise RuntimeError(f"Native {args.action} failed ({run.returncode})")
     sample = run.stdout
+    if args.action == "forge-compare":
+        return sample
     if args.action in {"sdk-test", "forge-test"}:
         print(sample.decode().strip())
         return
@@ -326,7 +338,7 @@ def parse_qa(output, returncode, suite):
     parts = output.split("HOMESTEAD_QA ")
     if len(parts) != 2 or returncode or "Power down" not in parts[1]:
         raise RuntimeError(f"Incomplete {suite} test, exit={returncode}, reports={len(parts)-1}")
-    result, _ = json.JSONDecoder().raw_decode(parts[1])
+    result, _ = REPORT_JSON.raw_decode(parts[1])
     checks = result.get("checks") if isinstance(result, dict) else None
     if not qa_passed(result, suite):
         codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)
@@ -378,7 +390,7 @@ def parse_smoke(output, returncode, sdk=False, minimal=False):
     reports = []
     for suffix in output.split(prefix)[1:]:
         try:
-            report, _ = json.JSONDecoder().raw_decode(suffix)
+            report, _ = REPORT_JSON.raw_decode(suffix)
             if not isinstance(report, dict):
                 raise ValueError()
             reports.append(report)
@@ -401,11 +413,21 @@ def parse_smoke(output, returncode, sdk=False, minimal=False):
     return reports[0]
 
 
+def parse_dot_comparison(output, returncode):
+    import forge_compare
+    parts = output.split("DOT_RESULT ")
+    if (returncode or len(parts) != 2 or "DOT_FAILED" in output or output.count("DOT_OK") != 1
+            or not re.search(r"^DOT_OK\r*$.*Power down", parts[1], re.M | re.S)):
+        code = re.findall(r"DOT_FAILED (-?\d{1,3})\b", output)
+        raise RuntimeError(f"Incomplete dot comparison, guest exit={returncode}, probe={code}")
+    return forge_compare.validate(REPORT_JSON.raw_decode(parts[1])[0])
+
+
 def parse_benchmark(output, returncode, *, core=False):
     parts = output.split("HOMESTEAD_BENCH ")
     if len(parts) != 2 or returncode or "Power down" not in parts[1]:
         raise RuntimeError(f"VM benchmark failed: exit={returncode}, reports={len(parts)-1}")
-    report, _ = json.JSONDecoder().raw_decode(parts[1])
+    report, _ = REPORT_JSON.raw_decode(parts[1])
     if (not isinstance(report, dict) or type(report.get("native")) is not bool or
             not all(type(report.get(k)) is int and report[k] > 0 for k in
                     ("collector_bytes", "multi_user_us", "idle_used_kib", "root_used_kib")) or
@@ -443,7 +465,7 @@ def parse_cycle(output, code, phase, encrypted=False):
     codes = re.findall(r"CORE_ERROR ([a-z_]{1,64})\b", output)
     if code or len(parts) != 2 or "Power down" not in parts[1]:
         raise RuntimeError(f"Recovery boot {phase} failed or did not power down, codes={codes}")
-    value, _ = json.JSONDecoder().raw_decode(parts[1])
+    value, _ = REPORT_JSON.raw_decode(parts[1])
     expected = {"phase":str(phase), "passed":True, "error":None}
     if encrypted:
         expected["workspace"] = WORKSPACE_PHASES[phase]
@@ -470,7 +492,7 @@ def transfer_images(args, prepared, directory, expected_media):
 def read_report(path):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 2**20:
         raise ValueError("Expected a bounded regular report")
-    data = json.loads(path.read_bytes())
+    data = REPORT_JSON.decode(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("Expected a structured report")
     return data
@@ -642,7 +664,7 @@ def verified_test(args, revision):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "forge-source", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "verified-boot", "verify-media", "verify-evidence", *QA_CHECKS])
+    p.add_argument("action", choices=["doctor", "bootstrap", "sync", "build", "sdk", "forge-source", "inference", "export", "trust", "trust-init", "trust-rollover", "trust-retire", "smoke", "benchmark", "cycle", "test", "native-test", "fmt", "lock", "sdk-test", "forge-test", "forge-compare", "verified-boot", "verify-media", "verify-evidence", *QA_CHECKS])
     p.add_argument("--container", default="homestead-builder")
     p.add_argument("--docker-context", help="Select a Docker context without changing the host default")
     p.add_argument("--workspace", default="/workspace")
@@ -665,7 +687,7 @@ def main():
         p.error("--component applies only to forge-source")
     if args.allow_download and (args.action != "forge-source" or not args.component):
         p.error("--allow-download requires forge-source and an explicit --component")
-    if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference", "forge-source"} and args.profile != "core":
+    if args.action in {*QA_CHECKS, "verified-boot", "verify-media", "inference", "forge-source", "forge-compare"} and args.profile != "core":
         p.error("Isolated QA requires Core")
     if ((args.action in {"export", "verify-media"} and not re.fullmatch("[0-9]{3}", args.boot_id or "")) or
             (args.action not in {"export", "verify-media"} and args.boot_id is not None)):
@@ -710,7 +732,10 @@ def main():
     if args.action in {"doctor", "bootstrap"}:
         print(json.dumps(remote(args, args.action), indent=2))
         return
-    if args.revision:
+    compare = args.action == "forge-compare"
+    if compare:
+        revision, _ = inputs()
+    elif args.revision:
         revision = args.revision
     else:
         revision, payload = inputs(profile=args.profile)
@@ -735,12 +760,21 @@ def main():
         return verified_test(args, revision)
     bench = args.action == "benchmark"
     cycle = args.action == "cycle"
-    prepared = (remote(args, "bench-image", revision, (ROOT / "scripts/guest_benchmark.rs").read_bytes())
-                if bench else remote(args, "cycle-image" if cycle else "sdk-image" if args.sdk else
-                                     "forge-image" if args.action == "forge" else
-                                     "pilot-image" if args.action == "pilot" else "test-image", revision))
+    parser = parse_benchmark if bench else parse_smoke
+    if compare:
+        import forge_compare
+        program = native_test(args)
+        prepared = remote(args, "bench-image", revision, forge_compare.guest(program))
+        parser = parse_dot_comparison
+    elif bench:
+        prepared = remote(args, "bench-image", revision, (ROOT / "scripts/guest_benchmark.rs").read_bytes())
+    else:
+        image = "cycle-image" if cycle else "sdk-image" if args.sdk else {
+            "forge": "forge-image", "pilot": "pilot-image"
+        }.get(args.action, "test-image")
+        prepared = remote(args, image, revision)
     print("Disposable test image prepared; exporting compressed images", flush=True)
-    directory = ROOT / ".artifacts" / ("vm-" + str(time.time_ns()))
+    directory = ROOT / ".artifacts" / (("compare-" if compare else "vm-") + str(time.time_ns()))
     directory.mkdir(parents=True)
     expected_media = {"rootfs.ext2", "bzImage"}
     if args.sdk or args.action == "forge":
@@ -752,10 +786,14 @@ def main():
         expected_media.add("cycle.qcow2")
     for index in range(3 if cycle else args.runs):
         phase = index + 1 if cycle else 0
-        report = boot(args, directory, revision, parse_benchmark if bench else parse_smoke, phase)
+        report = boot(args, directory, revision, parser, phase)
+        if compare:
+            report["probe_sha256"] = hashlib.sha256(program).hexdigest()
         filename = "report.json" if not index else f"report-{index + 1}.json"
         (directory / filename).write_text(json.dumps(report, indent=2) + "\n")
-        if bench or cycle or args.action in QA_CHECKS:
+        if compare:
+            print(f"Verified 256 prefixes and 16 timed pairs in {report['elapsed_seconds']}s", flush=True)
+        elif bench or cycle or args.action in QA_CHECKS:
             print(json.dumps(report), flush=True)
         else:
             print(f"Passed {len(report['checks'])} checks and {report['validated_inventories']} inventories "
@@ -785,14 +823,22 @@ def boot(args, directory, revision, parse, phase=0):
     except subprocess.TimeoutExpired:
         raise RuntimeError("VM timeout; disposable QEMU process stopped, test failed") from None
     output = result.stdout.decode(errors="replace")
-    report = (parse_qa(output, result.returncode, suite) if suite else parse_cycle(output, result.returncode, phase, encrypted) if phase else parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
-              if parse is parse_smoke else parse(output, result.returncode, core=args.profile == "core"))
+    if suite:
+        report = parse_qa(output, result.returncode, suite)
+    elif phase:
+        report = parse_cycle(output, result.returncode, phase, encrypted)
+    elif parse is parse_smoke:
+        report = parse_smoke(output, result.returncode, args.sdk, args.profile == "core")
+    elif parse is parse_benchmark:
+        report = parse_benchmark(output, result.returncode, core=args.profile == "core")
+    else:
+        report = parse(output, result.returncode)
     if not phase and not suite and parse is parse_smoke:
         inventories = output.split("HOMESTEAD_INVENTORY ")[1:]
         if len(inventories) != 3:
             raise RuntimeError("Expected root, diagnostic and unprivileged inventories")
         for item in inventories:
-            inventory, _ = json.JSONDecoder().raw_decode(item)
+            inventory, _ = REPORT_JSON.raw_decode(item)
             validate_inventory(inventory)
         report["validated_inventories"] = len(inventories)
     report.update(revision=revision, profile=args.profile, acceleration=args.accel, elapsed_seconds=round(time.monotonic() - started, 2))

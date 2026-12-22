@@ -267,6 +267,18 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     host.forge_measurements(claim)
 
+    def test_guest_and_stored_evidence_reject_duplicate_check_names(self):
+        row = dict(suite="forge", passed=True, checks=dict.fromkeys(host.QA_CHECKS["forge"], True),
+                   measurements=measurements(host))
+        raw = json.dumps(row).replace('"integer_oracle": true', '"integer_oracle": false, "integer_oracle": true')
+        with self.subTest(source="guest"), self.assertRaises(ValueError):
+            host.parse_qa("HOMESTEAD_QA " + raw + "\nPower down", 0, "forge")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            report.write_text(raw)
+            with self.subTest(source="disk"), self.assertRaises(ValueError):
+                host.read_report(report)
+
     def test_forge_summary_matches_complete_run_and_rechecks_guest_claims(self):
         with patch.dict("sys.modules", {"homestead": host}):
             summarize = load("summarize")
