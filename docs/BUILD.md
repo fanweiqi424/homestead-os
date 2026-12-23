@@ -1,5 +1,9 @@
 # Repeating the development build
 
+For full-disk UEFI media, use the [Phase 6A build, OVMF test and
+recovery guide](EFI.md). The earlier direct-kernel guests below validate
+the Core pair separately.
+
 Use Python 3.11 or newer on the host, host jsonschema for full validation, Docker access to the existing
 `homestead-builder` container and QEMU/qemu-img for VM tests. Container operations
 run as `builder`, never root. The existing container/volume are reused. No host

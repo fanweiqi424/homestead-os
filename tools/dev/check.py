@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = {
     "workflow": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_workflow.py", "-v"),
     "boot": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_verified_boot.py", "-v"),
+    "efi": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_efi.py", "-v"),
     "reference": ("reference/test_hardware-v1.py", "-v"),
 }
 

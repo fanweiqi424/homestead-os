@@ -2,6 +2,50 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Phase 6A owner stop checkpoint, 2026-12-23 04:08 UTC
+
+Paused at owner request before EFI acceptance. Implementation 54% (13/24).
+Each non-QEMU objective has four milestones. Generic and Apple each have
+kernel and recipe, pending assembled disk and verified export. Hardware
+has pins, modules and aliases, pending packaged verification. Integrity
+has Core signature, loader and verity/recovery implementation, pending
+negative boots. Regression has baseline and targeted tests, pending full
+tests and metrics. Documentation has the guide, pending reports, final
+status and accepted commits. QEMU 0/15, 0 failed, 15 pending. Physical 0%.
+
+Generation 6 accepted all eight original suites again on 9b5fcb1b190b.
+The six targeted EFI tests passed before the latest guest QA edits.
+Rechecked every cached module, kernel hash and alias inventory.
+Builder paths below are relative to /workspace/homestead-dev/efi.
+- generic-b20cdcc36bd85a2d/bzImage 8315904 bytes, 82 modules.
+  SHA256 6d63a35e5e0ec804190922b7b60b6c911a2d9c1a3e795f715d684d3a695232d1
+- apple-t2-compat-ee65e8f029adfc38/bzImage 8381440 bytes, 115 modules.
+  SHA256 cfbdfab02e7a934195ed86b3f151c991a22647049b4169b0c130873167fffaf3
+- tools contains GRUB and genimage. Verified generic cache hit during
+  interrupted run efi-1797998841130140000. Stopped the image job and
+  confirmed free build lock. No active job, no accepted EFI disk.
+  Keep the partial run and all previous outputs.
+
+Resume from this branch. No kernel rebuild or download is needed.
+Run the following commands from the checkout.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_efi.py
+python3 -B scripts/efi.py build --profile generic
+python3 -B scripts/efi.py verify "$MEDIA" --anchor "$PIN"
+python3 -B scripts/efi.py test "$MEDIA" --anchor "$PIN"
+```
+
+Use the new build's directory and independent fingerprint for MEDIA
+and PIN. Diagnose the first real firmware boots. Check the latest untried
+QA target, idle samples, transient login and vault reopen. Extend the
+host parser to require metrics, login and vault evidence, zero failed
+units and clean exit. Include efi sources only in native test staging
+and guard host-only cryptography tests on the builder. Run the final
+build with --profile both and repeat verify/test on its output. Complete
+the 15 checks, size and performance comparison and final documentation.
+Keep private AGENTS.md and all generated media outside Git.
+
 ## Phase 5 complete, 2026-12-22 UTC
 
 Resumed `dev/phase5-forge` at `3b682e5`. Local `9509112` restores the

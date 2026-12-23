@@ -1,0 +1,245 @@
+"""Assemble one disposable GPT image from a verified Core pair and one kernel kit."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import uuid
+
+from sources import APPLE, CACHE, FIRMWARE, HERE, T2, check, pins
+
+WORK = CACHE.parent
+STATE = WORK.parent
+CORE = STATE / "core/buildroot-2025.02.20/output"
+TARGET = CORE / "target"
+TOOLS = WORK / "tools"
+EPOCH = 1794939800
+MIB = 1024 * 1024
+BOOT = ("grub.cfg", "manifest.json", "vmlinuz", "initramfs.gz")
+GRUB = ("normal linux boot fat part_gpt search search_fs_uuid test echo serial terminal "
+        "pgp gcry_rsa gcry_sha256 gcry_sha512 gzio halt").split()
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def canonical(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def render(name, values):
+    text = (HERE / name).read_text()
+    for token, value in values.items():
+        text = text.replace(token, str(value))
+    return text
+
+
+def hardware(prepare, kernel, profile, work, identity):
+    """Build an ext4 module tree with its own appended dm-verity hash area."""
+    tree = work / "kit"
+    shutil.copytree(kernel / "kit", tree, symlinks=True)
+    release = (kernel / "src/include/config/kernel.release").read_text().strip()
+    meta = {"name": profile, "kernel": release, "linux": "6.12.27",
+            "config_sha256": prepare.sha256(kernel / "src/.config")}
+    if profile == "apple-t2-compat":
+        meta.update(version=(APPLE / "version").read_text().strip(), patches=pins("patches"),
+                    firmware=pins("firmware"), t2_commit=T2, firmware_commit=FIRMWARE)
+        for name in meta["firmware"]:
+            dest = tree / "lib/firmware" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(CACHE / name, dest)
+            dest.chmod(0o644)
+    meta["modules"] = sorted(p.stem for p in tree.rglob("*.ko"))
+    (tree / "hardware.json").write_bytes(canonical(meta))
+    size = 0
+    for path in tree.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("Unexpected link in hardware package")
+        path.chmod(0o755 if path.is_dir() else 0o644)
+        os.utime(path, (EPOCH, EPOCH))
+        size += path.stat().st_size
+    tree.chmod(0o755)
+    os.utime(tree, (EPOCH, EPOCH))
+    blocks = ((size + MIB - 1) // MIB + 8) * 256
+    kit = work / "hardware.raw"
+    fsid = str(uuid.uuid5(identity, "modules"))
+    run(CORE / "host/bin/fakeroot", "--", "sh", "-ec",
+        'chown -R 0:0 "$1"; shift; exec "$@"', "kit", tree,
+        CORE / "host/sbin/mke2fs", "-q", "-t", "ext4", "-F", "-b", "4096", "-m", "0",
+        "-U", fsid, "-O", "^has_journal", "-E", "lazy_itable_init=0,hash_seed=" + fsid,
+        "-d", tree, kit, str(blocks), env={**os.environ, "E2FSPROGS_FAKE_TIME":str(EPOCH)})
+    salt = hashlib.sha256(b"homestead/efi/kit/v1\0" + identity.bytes).hexdigest()
+    options = ["--format=1", "--no-superblock", "--hash=sha256", "--salt=" + salt,
+               "--data-block-size=4096", "--hash-block-size=4096", f"--data-blocks={blocks}",
+               "--hash-offset=" + str(blocks * 4096)]
+    tool = [prepare.regular(TARGET, prepare.library_path(prepare.LOADER)), "--library-path",
+            TARGET / "usr/lib", prepare.regular(TARGET, "usr/sbin/veritysetup")]
+    run(*tool, "format", *options, kit, kit, "--root-hash-file=" + str(work / "root.hash"),
+        stdout=subprocess.DEVNULL)
+    digest = (work / "root.hash").read_text().strip()
+    run(*tool, "verify", *options, kit, kit, digest)
+    meta["verity"] = {"root":digest, "salt":salt, "blocks":blocks, "hash_offset":blocks * 4096}
+    return meta
+
+
+def initrd(prepare, work, profile, guids, core, kit):
+    tree = work / "initrd"
+    early = tree / "early"
+    early.mkdir(parents=True)
+    for name in ("usr/sbin/blkid", "usr/sbin/blockdev", "usr/lib/libblkid.so.1"):
+        dest = early / Path(name).name
+        shutil.copyfile(prepare.regular(TARGET, name), dest)
+        dest.chmod(0o755)
+    for name in ("offline.nft", "firewall.conf"):
+        shutil.copyfile(HERE / name, early / name)
+    params = {**guids, "HARDWARE_PROFILE":profile,
+              "HASH_SECTORS":(work / "verity.raw").stat().st_size // 512,
+              "KIT_SECTORS":(work / "hardware.raw").stat().st_size // 512,
+              "KIT_BLOCKS":kit["blocks"], "KIT_DATA_SECTORS":kit["blocks"] * 8,
+              "KIT_ROOT":kit["root"], "KIT_SALT":kit["salt"]}
+    (work / "init").write_text(render("init", params))
+    for name in ("qa", "qa.service"):
+        shutil.copyfile(HERE / name, work / name)
+    return prepare.populate(TARGET, tree, work, core["root"], core["salt"], core["data_blocks"])
+
+
+def sign_loader(directory, volume):
+    """Use one short-lived GRUB signing identity per image, in builder tmpfs only."""
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as home:
+        env = {**os.environ, "GNUPGHOME":home}
+        gpg = ["gpg", "--no-options", "--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
+        key = directory / "grub.pub"
+        try:
+            run(*gpg, "--quick-generate-key", "Homestead disposable EFI validation", "rsa3072",
+                "sign", "0", env=env)
+            run(*gpg, "--output", key, "--export", env=env)
+            for name in BOOT:
+                run(*gpg, "--digest-algo", "SHA256", "--detach-sign", directory / name, env=env)
+                run("gpgv", "--keyring", key, directory / (name + ".sig"), directory / name, env=env)
+        finally:
+            run("gpgconf", "--kill", "gpg-agent", env=env)
+    config = directory.parent.parent / "loader.cfg"
+    config.write_text(render("loader.cfg", {"FAT_ID":volume[:4] + "-" + volume[4:]}))
+    run("grub-mkimage", "-O", "x86_64-efi", "-p", "/EFI/BOOT", "-d",
+        TOOLS / "build/grub2-2.12/build-x86_64-efi/grub-core",
+        "-c", config, "-k", key, "-o", directory / "BOOTX64.EFI", *GRUB)
+
+
+def partition(work, guids, volume):
+    esp = work / "esp.fat"
+    run("mkfs.fat", "--invariant", "-C", "-F", "32", "-i", volume, "-n", "HOMESTEAD",
+        esp, "65536")
+    run("mcopy", "-i", esp, "-s", work / "EFI", "::/")
+    run("mdir", "-i", esp, "::/EFI/BOOT/BOOTX64.EFI")
+    (work / "disk.cfg").write_text(render("genimage.cfg", guids))
+    (work / "empty").mkdir()
+    run("genimage", "--rootpath", work / "empty", "--tmppath", work / "tmp",
+        "--inputpath", work, "--outputpath", work, "--config", work / "disk.cfg")
+    # Locate contiguous test inputs once, never guess their FAT cluster numbers.
+    data = esp.read_bytes()
+    offsets = {}
+    for name in ("manifest.json", "grub.cfg", "vmlinuz", "initramfs.gz", "vmlinuz.sig"):
+        blob = (work / "EFI/BOOT" / name).read_bytes()
+        if data.count(blob) != 1:
+            raise ValueError("Unexpected FAT allocation")
+        offsets[name] = MIB + data.index(blob) + len(blob) // 2
+    return offsets
+
+
+def verify_target(prepare, root):
+    # Each initramfs ELF must still match the verified root, even if the
+    # builder's staging directory has since been changed.
+    inputs = [*prepare.PROGRAMS.values(), "usr/sbin/blkid", "usr/sbin/blockdev",
+              "usr/lib/libblkid.so.1", prepare.library_path(prepare.LOADER),
+              *(prepare.library_path(s) for s in
+                ("libc.so.6", "libm.so.6", "libresolv.so.2", "libdevmapper.so.1.02"))]
+    for name in inputs:
+        target = prepare.regular(TARGET, name)
+        path = "/" + str(target.relative_to(TARGET))
+        data = subprocess.check_output([CORE / "host/sbin/debugfs", "-R", "cat " + path, root],
+                                       stderr=subprocess.DEVNULL)
+        if not data or hashlib.sha256(data).hexdigest() != prepare.sha256(target):
+            raise ValueError("Changed Core boot dependency " + path)
+
+
+def assemble(prepare, work, kernel, profile, source):
+    sha = prepare.sha256
+    root = CORE / "images/rootfs.ext2"
+    if (root.is_symlink() or not root.is_file() or sha(root) != source["images"]["rootfs.ext2"]
+            or sha(HERE / "verity.raw") != source["images"]["verity.raw"]):
+        raise ValueError("Verified Core media changed")
+    verify_target(prepare, root)
+    (work / "rootfs.ext2").symlink_to(root)
+    (work / "verity.raw").symlink_to(HERE / "verity.raw")
+    boot = work / "EFI/BOOT"
+    boot.mkdir(parents=True)
+    shutil.copyfile(kernel / "bzImage", boot / "vmlinuz")
+    identity = uuid.uuid5(uuid.NAMESPACE_URL, "homestead/efi/v1/" + profile +
+                         "/" + source["revision"] + "/" + sha(boot / "vmlinuz"))
+    guids = {name + "_GUID":str(uuid.uuid5(identity, name))
+             for name in ("DISK", "ESP", "DATA", "HASH", "KIT")}
+    volume = identity.hex[:8].upper()
+    kit = hardware(prepare, kernel, profile, work, identity)
+    ramdisk = initrd(prepare, work, profile, guids, source["verity"], kit["verity"])
+    (boot / "initramfs.gz").write_bytes(ramdisk)
+    (boot / "grub.cfg").write_text(render("grub.cfg", {"HARDWARE_PROFILE":profile}))
+    manifest = dict(schema="homestead-efi-v1", profile=profile, hardware=kit,
+                    core_revision=source["revision"], core_generation=source["generation"],
+                    core_manifest_sha256=sha(HERE / "boot.json"), verity=source["verity"],
+                    gpt=guids, fat=volume, loader="Buildroot 2025.02.20 GRUB 2.12",
+                    components={name:sha(base / name) for base, names in
+                        ((boot, ("vmlinuz", "initramfs.gz", "grub.cfg")),
+                         (work, ("rootfs.ext2", "verity.raw", "hardware.raw"))) for name in names})
+    (boot / "manifest.json").write_bytes(canonical(manifest))
+    sign_loader(boot, volume)
+    offsets = partition(work, guids, volume)
+    out = work / "export"
+    out.mkdir()
+    (work / "homestead.img").rename(out / "homestead.img")
+    for name in ("manifest.json", "manifest.json.sig", "grub.pub"):
+        shutil.copyfile(boot / name, out / name)
+    if profile == "apple-t2-compat":
+        # Standalone, removable kernel and kit with matching signed metadata.
+        run("tar", "--owner=0", "--group=0", "--mtime=@" + str(EPOCH), "-cf",
+            out / ("apple-t2-compat-" + kit["version"] + ".tar"), "-C", work, "hardware.raw",
+            "-C", boot, "vmlinuz", "vmlinuz.sig", "manifest.json", "manifest.json.sig", "grub.pub",
+            "-C", work / "kit/lib/firmware", "LICENSE.amdgpu", "LICENSE.i915")
+    payload = {"directory":str(out), "images":{p.name:sha(p) for p in out.iterdir()},
+               "offsets":offsets, "loader":sha(boot / "BOOTX64.EFI")}
+    (work / "result.json").write_bytes(canonical(payload))
+
+
+def main():
+    import fcntl
+    import prepare
+    parser = argparse.ArgumentParser()
+    parser.add_argument("profile", choices=["generic", "apple-t2-compat"])
+    parser.add_argument("--fetch", action="store_true")
+    args = parser.parse_args()
+    if os.getuid() == 0 or HERE.parent.parent != WORK / "runs":
+        raise ValueError("Expected unprivileged, private EFI staging directory")
+    check(args.profile == "apple-t2-compat", args.fetch)
+    source = json.loads((HERE / "boot.json").read_bytes())
+    work = HERE.parent / args.profile
+    work.mkdir(mode=0o700)
+    # Buildroot and kernel outputs have their own guarded, incremental caches.
+    with (work / "build.log").open("xb") as log:
+        run("bash", HERE / "tools.sh", stdout=log, stderr=subprocess.STDOUT)
+        run("bash", HERE / "kernel.sh", args.profile, stdout=log, stderr=subprocess.STDOUT)
+    kernel = Path((work / "build.log").read_text().splitlines()[-1])
+    if kernel.parent != WORK or not kernel.name.startswith(args.profile + "-"):
+        raise ValueError("Missing kernel build result")
+    with (STATE / "build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.environ.update(PATH=str(TOOLS / "host/bin") + ":" + str(TOOLS / "host/sbin") +
+                          ":/usr/bin:/bin", LC_ALL="C", TZ="UTC", SOURCE_DATE_EPOCH=str(EPOCH))
+        assemble(prepare, work, kernel, args.profile, source)
+    print((work / "result.json").read_text().strip())
+
+
+if __name__ == "__main__":
+    main()

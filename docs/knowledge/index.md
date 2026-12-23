@@ -15,6 +15,7 @@ points to the current sources. An observation in a VM applies only to that VM.
 | Which local runtime sources were checked? | [Phase 3–4 dependencies](phase4-sources.md) |
 | How does Forge qualify components? | [Source selection and owner controls](../FORGE.md), [reviewed recipes](../../native/package/homestead-core/src/src/forge/recipe.json), [guest checks](../../native/package/homestead-core/src/src/bin/homestead-check/forge.rs) |
 | How do I recheck the final pair? | [Eight suites and generation 6 fingerprint](../STATUS.md), [same-image checks](../../scripts/homestead.py) |
+| How do I build and check the EFI disks? | [Image recipe, hardware kits, trust and recovery](../EFI.md), [host verifier](../../scripts/efi.py), [firmware-only runner](../../scripts/efi_vm.py) |
 | What can the separate Human profile reuse? | [Local package decision and storage plan](human.md), [upstream catalogue](upstream-catalogue.md) |
 
 ## Security constraints
@@ -22,7 +23,7 @@ points to the current sources. An observation in a VM applies only to that VM.
 The owner's instructions govern permissions. Keep private media and secrets
 out of Git. Use the existing non-root builder and disposable offline VMs.
 No operation here authorizes physical devices, host disk changes, private
-key changes, paid calls, merging or expansion beyond Phase 5.
+key changes, paid calls, merging or work beyond Phase 6A.
 
 The [broker](../../native/package/homestead-core/src/src/bin/homestead-broker.rs)
 owns delegation. A [Covenant proof](../../native/package/homestead-core/src/src/authority/covenant.rs)

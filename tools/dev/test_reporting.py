@@ -19,8 +19,8 @@ class ReportingTests(unittest.TestCase):
     def test_independent_suites_run_after_failure_or_non_ascii_diagnostics(self):
         warning = "SECURITY  Δ isolation\n".encode()
         failure = b"error[E0133]: access\n" * 40
-        for samples, status in [([(1, failure), (0, warning), (0, transcript())], 1),
-                                ([(0,warning), (0, transcript()), (0, transcript())], 0)]:
+        for samples, status in [([(1, failure), (0, warning)], 1), ([(0, warning)], 0)]:
+            samples.extend([(0, transcript())] * (len(check.TESTS) - len(samples)))
             replies = [subprocess.CompletedProcess([],rc,data) for rc,data in samples]
             vocab = {bytes([n]):n for n in range(256)}
             with patch.object(check.subprocess, "run", side_effect=replies) as runner, \
@@ -28,7 +28,7 @@ class ReportingTests(unittest.TestCase):
                  patch.object(check.sys,"argv",["check.py","--count","unused"]), \
                  patch.object(check.sys,"stdout",io.TextIOWrapper(io.BytesIO())) as output:
                 self.assertEqual(check.main(),status)
-                self.assertEqual(runner.call_count,3)
+                self.assertEqual(runner.call_count, len(check.TESTS))
                 output.flush()
                 actual = output.buffer.getvalue()
                 self.assertIn(warning,actual)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the UEFI boot and power down the disposable guest
+After=homestead-core.service systemd-udev-trigger.service
+ConditionPathExists=/sys/firmware/qemu_fw_cfg/by_name/opt/homestead/qa/raw
+
+[Service]
+Type=simple
+ExecStart=/run-efi-qa
+StandardOutput=tty
+StandardError=null
+TTYPath=/dev/ttyS0
+RuntimeMaxSec=120

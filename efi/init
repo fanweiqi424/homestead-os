@@ -1,0 +1,128 @@
+#!/bin/sh
+# Everything here, including the GPT and verity pins, is covered by GRUB.
+set -eu
+export PATH=/bin:/early
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+halt() {
+    trap - EXIT
+    echo "HOMESTEAD_EFI reject-$1"
+    poweroff -f
+    while :; do sleep 5; done
+}
+trap 'halt init' EXIT
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=0755,size=32M tmpfs /run
+test -d /sys/firmware/efi || halt firmware
+boot=" $(cat /proc/cmdline) "
+qa=no
+if [ -r /sys/firmware/qemu_fw_cfg/by_name/opt/homestead/qa/raw ] &&
+   [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/homestead/qa/raw)" = verify ]; then
+    qa=yes
+    exec >/dev/ttyS0 2>&1
+fi
+case "$boot" in
+    *" homestead.hardware=HARDWARE_PROFILE "*) ;;
+    *) halt hardware ;;
+esac
+case "$boot" in
+    *" homestead.profile=offline-vm "*) [ "$qa" = yes ] || halt vm ;;
+    *" homestead.profile=efi "*) ;;
+    *) halt profile ;;
+esac
+
+# Probe only block devices with a partition table. No udev database or /dev/sdX order.
+probe() {
+    LD_LIBRARY_PATH=/early blkid -p -o value -s "$1" "$2" 2>/dev/null || :
+}
+attempt=0
+while :; do
+    disk= esp= data= hashes= kit=
+    for candidate in /sys/block/*; do
+        set -- "$candidate"/*/partition
+        [ -f "$1" ] || continue
+        dev=/dev/${candidate##*/}
+        [ "$(probe PTUUID "$dev")" = DISK_GUID ] || continue
+        [ -z "$disk" ] || halt ambiguous
+        disk=$dev
+        for file do
+            part=${file%/partition}
+            part=/dev/${part##*/}
+            case "$(probe PART_ENTRY_UUID "$part")" in
+                ESP_GUID) [ -z "$esp" ] || halt duplicate; esp=$part ;;
+                DATA_GUID) [ -z "$data" ] || halt duplicate; data=$part ;;
+                HASH_GUID) [ -z "$hashes" ] || halt duplicate; hashes=$part ;;
+                KIT_GUID) [ -z "$kit" ] || halt duplicate; kit=$part ;;
+            esac
+        done
+    done
+    if [ -b "$esp" ] && [ -b "$data" ] && [ -b "$hashes" ] && [ -b "$kit" ] &&
+       [ -c /dev/mapper/control ]; then break; fi
+    attempt=$((attempt+1))
+    [ "$attempt" -lt 30 ] || halt devices
+    sleep 1
+done
+for dev in "$disk" "$esp" "$data" "$hashes" "$kit"; do
+    [ "$(blockdev --getro "$dev")" = 1 ] || blockdev --setro "$dev" || halt writable
+    [ "$(blockdev --getro "$dev")" = 1 ] || halt writable
+done
+[ "$(blockdev --getsz "$data")" = SECTOR_COUNT ] || halt size
+[ "$(blockdev --getsz "$hashes")" = HASH_SECTORS ] || halt size
+[ "$(blockdev --getsz "$kit")" = KIT_SECTORS ] || halt size
+# Discover the mapping by name, independent of other device-mapper users.
+map() {
+    name=$1
+    shift
+    dmsetup --noudevsync --readonly create "$name" --table "$*" || halt mapper
+    for item in /sys/block/dm-*; do
+        [ "$(cat "$item/dm/name")" = "$name" ] || continue
+        [ "$(cat "$item/ro")" = 1 ] || halt writable
+        mapped=/dev/${item##*/}
+        if ! dd if="$mapped" of=/dev/null bs=4096 count=1 2>/dev/null; then
+            dmsetup status "$name" | grep -q 'verity C' && halt corrupt
+            halt io
+        fi
+        return
+    done
+    halt mapper
+}
+map hs-verified 0 SECTOR_COUNT verity 1 "$data" "$hashes" 4096 4096 BLOCK_COUNT 0 sha256 ROOT_DIGEST SALT_DIGEST
+mount -t ext4 -o ro,noload "$mapped" /lower || halt lower
+map hs-kit 0 KIT_DATA_SECTORS verity 1 "$kit" "$kit" 4096 4096 KIT_BLOCKS KIT_BLOCKS sha256 KIT_ROOT KIT_SALT
+mkdir /run/kit
+mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$mapped" /run/kit || halt kit
+[ -d "/run/kit/lib/modules/$(cat /proc/sys/kernel/osrelease)" ] || halt modules
+mount -t tmpfs -o mode=0700,size=1G tmpfs /changes
+mkdir /changes/upper /changes/work
+mount -t overlay overlay -o lowerdir=/lower,upperdir=/changes/upper,workdir=/changes/work /newroot
+mkdir -p /newroot/var/lib/homestead
+mount -t tmpfs -o mode=0755,size=256M,nodev,nosuid tmpfs /newroot/var/lib/homestead
+mount -o bind /run/kit/lib/modules /newroot/usr/lib/modules
+for dir in /run/kit/lib/firmware/*; do
+    [ -d "$dir" ] || continue
+    dest=/newroot/usr/lib/firmware/${dir##*/}
+    mkdir -p "$dest"
+    mount -o bind "$dir" "$dest"
+done
+
+# Preserve the VM-only vault boundary. Native media use the same drop policy
+# through nft directly and never acquire a VM identity or workspace.
+units=/newroot/etc/systemd/system
+case "$boot" in
+    *" homestead.profile=efi "*)
+        mkdir -p "$units/homestead-offline-firewall.service.d"
+        cp /early/firewall.conf "$units/homestead-offline-firewall.service.d/efi.conf"
+        cp /early/offline.nft /run/offline.nft
+        ;;
+esac
+if [ "$qa" = yes ]; then
+    cp /qa /newroot/run-efi-qa
+    cp /qa.service "$units/efi-qa.service"
+    ln -s ../efi-qa.service "$units/multi-user.target.wants/efi-qa.service"
+    echo "HOMESTEAD_EFI mapped HARDWARE_PROFILE ${disk##*/}"
+fi
+for fs in proc sys dev run; do
+    mount -o move "/$fs" "/newroot/$fs"
+done
+exec switch_root /newroot /sbin/init

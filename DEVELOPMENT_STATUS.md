@@ -1,9 +1,23 @@
 # Homestead OS development status
 
-Updated 2026-12-22 UTC on `dev/phase5-forge`. Local commits only.
+Updated 2026-12-22 UTC on `dev/phase6a-efi`. Local commits only.
 Phase 5 is complete on Core input `9b5fcb1b190b`. The generation 6
 verification used disposable guests. Generation 5 media, earlier
 checkpoints, authentication and release trust remain in place.
+
+## Phase 6A — Universal EFI boot and temporary Apple hardware kit
+
+Paused by owner at 13/24 implementation milestones, 0/15 virtual checks.
+See the [resume checkpoint](docs/STATUS.md).
+
+1. [x] Recheck Phase 5, inspect the Intel Mac read-only and isolate all new outputs.
+2. [x] Separate the [generic profile](efi/generic.config) and
+   [versioned T2 kit](efi/apple-t2-compat/kernel.config) from Core.
+3. [ ] Build both signed GPT media sets with the original protected root.
+4. [ ] Verify normal, recovery and diagnostic UEFI boots, storage selection,
+   read-only operation, negative cases and subsystem checks through OVMF.
+5. [x] Document [image verification, owner-only physical trials and rollback](docs/EFI.md).
+6. [ ] Physical Apple and Lupercal validation remains outside the VM milestone.
 
 ## Phase 5 — Forge
 

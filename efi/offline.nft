@@ -1,0 +1,16 @@
+table inet homestead_offline {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        iifname "lo" accept
+        counter drop
+    }
+    chain output {
+        type filter hook output priority 0; policy drop;
+        oifname "lo" accept
+        counter drop
+    }
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        counter drop
+    }
+}

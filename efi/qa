@@ -1,0 +1,142 @@
+#!/bin/sh
+# Fixed checks only. Never print raw inventory, policy or authentication data.
+set -eu
+stage=efi
+trap 'echo "HOMESTEAD_EFI failed-$stage"; systemctl --no-block poweroff' EXIT
+healthy() {
+    systemctl is-active --quiet multi-user.target
+    systemctl is-system-running --quiet
+    failed=$(systemctl --failed --no-legend --plain)
+    test -z "$failed"
+}
+stage=target
+systemctl is-system-running --wait --quiet
+healthy
+stage=measurement
+boot_us=$(systemctl show multi-user.target -p ActiveEnterTimestampMonotonic --value)
+sleep 5
+used=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo)
+units=$(systemctl --no-legend --plain --type=service --state=running list-units)
+services=$(echo "$units" | awk '$1 != "efi-qa.service" && NF {n++} END {print n}')
+echo "HOMESTEAD_METRICS $boot_us $used $services"
+stage=efi
+test -d /sys/firmware/efi
+grep -q ' efi=noruntime' /proc/cmdline
+if grep -q ' efivarfs ' /proc/mounts; then exit 1; fi
+grep -q ' / overlay rw' /proc/mounts
+test ! -e /etc/efi-volatile
+echo live >/etc/efi-volatile
+test "$(cat /etc/efi-volatile)" = live
+grep -q ' /var/lib/homestead tmpfs rw' /proc/mounts
+grep -q ' /usr/lib/modules ext4 ro' /proc/mounts
+grep -q ' /run/kit ext4 ro' /proc/mounts
+dmsetup status hs-verified | grep -q 'verity V'
+dmsetup status hs-kit | grep -q 'verity V'
+test -e /sys/class/tty/tty0
+test -e /sys/class/graphics/fb0
+test -x /usr/bin/login
+systemctl is-active --quiet getty.target
+test ! -e /usr/bin/python3
+stage=hardware
+boot=" $(cat /proc/cmdline) "
+case "$boot" in
+    *" homestead.hardware=generic "*)
+        test "$(uname -r)" = 6.12.27-homestead-efi
+        ! modprobe -n apple_bce >/dev/null 2>&1 || exit 1
+        test ! -e /usr/lib/firmware/amdgpu/navi14_smc.bin
+        ;;
+    *" homestead.hardware=apple-t2-compat "*)
+        test "$(uname -r)" = 6.12.27-homestead-t2
+        for driver in apple_bce hid_apple bcm5974 applesmc apple_gmux amdgpu i915 brcmfmac hci_bcm4377; do
+            modprobe -n "$driver" >/dev/null
+        done
+        test -f /usr/lib/firmware/amdgpu/navi14_smc.bin
+        test -f /usr/lib/firmware/i915/kbl_dmc_ver1_04.bin
+        test ! -d /sys/module/apple_bce
+        ;;
+    *) exit 1 ;;
+esac
+homestead-hardware --compact --no-tools | grep -q '"schema_version":"1.1"'
+stage=core
+systemctl is-active --quiet homestead-core.service
+homestead-core verify | grep -q '"verified_payloads":true'
+homestead-core profile | grep -q '"profile":"safe"'
+stage=security
+systemctl is-active --quiet homestead-offline-firewall.service
+test "$(nft -s list table inet homestead_offline | grep -c 'policy drop')" = 3
+case "$boot" in
+    *" homestead.profile=offline-vm "*)
+        homestead-security firewall-status | grep -q '"loopback":true'
+        ;;
+    *)
+        homestead-security status 2>&1 | grep -q 'offline_vm_required'
+        ;;
+esac
+stage=pilot
+test -x /usr/libexec/homestead-pilot
+test -x /usr/libexec/homestead-tool
+homestead-broker tasks 2>&1 | grep -q 'workspace_locked'
+stage=forge
+echo '{"schema":1,"action":{"op":"discover","query":"math.dot"}}' |
+    homestead-core forge | grep -qi 'openblas'
+stage=entry
+case "$boot" in
+    *" homestead.recovery=safe "*)
+        grep -q ' nomodeset' /proc/cmdline
+        echo '{"schema":1,"action":{"op":"cancel","job":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}' |
+            homestead-core forge 2>&1 | grep -q 'safe_recovery'
+        mode=recovery ;;
+    *" homestead.diagnostic=1 "*)
+        grep -q ' loglevel=7 ' /proc/cmdline
+        homestead-hardware --compact | grep -q '"schema_version":"1.1"'
+        mode=diagnostic ;;
+    *" homestead.profile=offline-vm "*)
+        # Real login over a private PTY. Only a throwaway non-root account
+        # is created on the guest overlay. No credential goes to the serial log.
+        stage=authentication
+        adduser -D -H -s /bin/sh efiprobe
+        pass=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | sha256sum | cut -c1-48)
+        printf '%s\n%s\n' "$pass" "$pass" | passwd efiprobe >/dev/null 2>&1
+        {
+            sleep 1
+            printf 'invalid\n'
+            sleep 5
+            printf 'efiprobe\n'
+            sleep 1
+            printf '%s\n' "$pass"
+            sleep 1
+            printf 'id\nexit\n'
+        } | script -q -E never -c 'login efiprobe' /dev/null |
+            awk '/Login incorrect/ {denied=1} /uid=[1-9][0-9]*\(efiprobe\)/ {ok=denied} END {exit !ok}'
+        unset pass
+        deluser efiprobe
+        echo HOMESTEAD_LOGIN denied-then-accepted
+        stage=provision
+        key=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | sha256sum | cut -c1-64)
+        printf '%s' "$key" | homestead-security provision 256 96 16 16 >/dev/null
+        stage=broker
+        homestead-broker tasks | grep -Fq '"tasks":[]'
+        echo '{"project":"efi","action":{"tool":"capabilities"}}' |
+            homestead-broker invoke | grep -q '"capabilities"'
+        stage=discovery
+        echo '{"project":"efi","action":{"tool":"forge_discover","query":"math.dot"}}' |
+            homestead-broker invoke | grep -qi 'openblas'
+        stage=lock
+        homestead-security lock >/dev/null
+        homestead-broker tasks 2>&1 | grep -q 'workspace_locked'
+        stage=unlock
+        printf '%s' "$key" | homestead-security unlock >/dev/null
+        unset key
+        homestead-broker tasks | grep -Fq '"tasks":[]'
+        homestead-security lock >/dev/null
+        homestead-broker tasks 2>&1 | grep -q 'workspace_locked'
+        echo HOMESTEAD_VAULT provision-broker-forge-lock-unlock-lock
+        mode=vm ;;
+    *) mode=normal ;;
+esac
+stage=final-health
+healthy
+echo HOMESTEAD_TARGET multi-user-zero-failed
+trap - EXIT
+echo "HOMESTEAD_EFI passed-$mode"
+systemctl --no-block poweroff
