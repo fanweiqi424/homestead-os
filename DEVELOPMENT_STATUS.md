@@ -1,14 +1,15 @@
 # Homestead OS development status
 
-Updated 2026-12-22 UTC on `dev/phase6a-efi`. Local commits only.
+Updated 2026-12-26 UTC on `dev/phase6a-efi`. Local commits only.
 Phase 5 is complete on Core input `9b5fcb1b190b`. The generation 6
 verification used disposable guests. Generation 5 media, earlier
 checkpoints, authentication and release trust remain in place.
 
 ## Phase 6A — Universal EFI boot and temporary Apple hardware kit
 
-Paused by owner at 13/24 implementation milestones, 0/15 virtual checks.
-See the [resume checkpoint](docs/STATUS.md).
+Resumed at `9735815`. [Builder diagnosis and resume commands](docs/STATUS.md).
+The EFI gate remains 13/24 implementation milestones and 0/15 virtual
+checks. Finish it and checkpoint before expanding the profiles.
 
 1. [x] Recheck Phase 5, inspect the Intel Mac read-only and isolate all new outputs.
 2. [x] Separate the [generic profile](efi/generic.config) and
@@ -18,6 +19,21 @@ See the [resume checkpoint](docs/STATUS.md).
    read-only operation, negative cases and subsystem checks through OVMF.
 5. [x] Document [image verification, owner-only physical trials and rollback](docs/EFI.md).
 6. [ ] Physical Apple and Lupercal validation remains outside the VM milestone.
+
+### Updated scope after the EFI checkpoint
+
+Use a single source tree, shared Core and explicitly selected build profiles.
+Automatic cross-device provisioning is out of scope. Each remaining
+objective adds four implementation items and four corresponding software
+checks. Together with the original EFI gate this gives 40 implementation
+items and 31 software checks. Physical trials are scored separately.
+
+| Objective | Four items to implement and verify | Status |
+| --- | --- | --- |
+| 2. Hardware profiles | Explicit edition selection, generic isolation, MacBook kit compatibility, Lupercal dual EPYC/NUMA profile without NVIDIA or CUDA | Pending |
+| 3. Optional services | Ethernet backend, Wi-Fi and firmware policy, BlueZ, power/input/desktop integration contracts | Pending |
+| 4. Settings | Versioned read-only export, selective preview, supported imports with deferred fields preserved, rollback | Pending |
+| 5. Regression | Offline integrity failures and recovery, profile isolation, sanitized and authorized settings cases, final measured handoff | Pending |
 
 ## Phase 5 — Forge
 

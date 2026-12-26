@@ -2,6 +2,45 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Phase 6A resumption, 2026-12-26 UTC
+
+The earlier exit 1 followed the requested stop during image assembly.
+The interrupted builder log ended with a verified generic kernel cache hit.
+No image receipt was issued. On resumption, the retry under
+`.artifacts/efi-1798283953508852000` failed before assembly. Docker could
+not resolve the builder user. Its group database and container image
+store returned I/O errors. A kernel receipt read failed on a read-only
+Docker filesystem. The only running container was the idle original
+builder with `qilin-build` mounted at `/workspace`. No reset or repair.
+
+Core inputs still hash to `9b5fcb1b190b`. The signed generation 6
+manifest and eight local reports revalidated using the existing readers.
+The pristine builder pair and cached EFI kits still need a fresh hash
+check after recovery. The older boot-004 root digest differs. Preserve it.
+The original EFI implementation score is 13/24, with 0/15 virtual checks
+accepted and 15 pending. Both physical trials remain pending.
+
+Host verification used `python3 -B scripts/homestead.py test` (91 cases,
+seven Linux-only skips and 15 reference passes). The nine EFI cases
+cover independent edition selection, native staging, FAT accounting and
+strict guest evidence. No firmware result is inferred from host tests.
+
+After owner-approved Docker recovery, check the original builder account
+and files first. If I/O errors persist, stop before writing to the volume.
+
+```sh
+docker --context desktop-linux exec -u builder homestead-builder id -un
+docker --context desktop-linux exec -u builder homestead-builder bash -ec 'cd /workspace/homestead-dev/efi && for d in generic-b20cdcc36bd85a2d apple-t2-compat-ee65e8f029adfc38; do (cd "$d" && sha256sum --quiet -c installed); done'
+python3 -B scripts/homestead.py verify-evidence --docker-context desktop-linux --generation 6 --anchor d9f6c6504083f6eaee0aa172efdf7bfcca5bf7ba99ba83c92e5b6725f4b0a6d9
+python3 -B scripts/efi.py build --profile generic
+python3 -B scripts/efi.py verify "$MEDIA" --anchor "$PIN"
+python3 -B scripts/efi.py test "$MEDIA" --anchor "$PIN"
+```
+
+Take MEDIA and PIN from the new build. After diagnosing the first
+firmware boot, use `build --profile both` and repeat verification on the
+new pair. The historical cache paths and hashes follow.
+
 ## Phase 6A owner stop checkpoint, 2026-12-23 04:08 UTC
 
 Paused at owner request before EFI acceptance. Implementation 54% (13/24).

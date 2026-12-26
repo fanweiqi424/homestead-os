@@ -188,12 +188,18 @@ def inspect_disk(path, manifest):
     return total.hexdigest()
 
 
-def verify(root, anchor, current=False):
+def verify(root, anchor, current=False, selection=None):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Expected a regular media directory")
     media = authenticate(root, anchor)
     if current and media["recipe"] != recipe(inputs("apple-t2-compat" in media["profiles"])):
         raise ValueError("Rebuild after a change to the EFI recipe")
+    if plain(root / "SHA256SUMS", 4096) != sums(root, media):
+        raise ValueError("Changed EFI checksum list")
+    if selection is not None:
+        if selection not in media["profiles"]:
+            raise ValueError("Requested profile is absent from the signed EFI receipt")
+        media = {**media, "profiles":{selection:media["profiles"][selection]}}
     for name, profile in media["profiles"].items():
         directory = root / name
         expected = FILES | ({PACKAGE} if name == PROFILES[1] else set())
@@ -216,8 +222,6 @@ def verify(root, anchor, current=False):
                     actual = hashlib.file_digest(f, "sha256").hexdigest()
             if actual != profile["images"][filename]:
                 raise ValueError("Changed EFI output " + filename)
-    if plain(root / "SHA256SUMS", 4096) != sums(root, media):
-        raise ValueError("Changed EFI checksum list")
     return media
 
 
@@ -272,6 +276,7 @@ def main():
     for action in ("verify", "test"):
         p = sub.add_parser(action)
         p.add_argument("directory", type=Path)
+        p.add_argument("--profile", choices=PROFILES, help="verify only this signed profile")
         p.add_argument("--anchor", required=True, help="independently recorded build fingerprint")
     p.add_argument("--firmware", type=Path, default=Path("/opt/local/share/qemu"))
     p.add_argument("--accel", choices=("hvf", "kvm", "tcg"),
@@ -280,7 +285,7 @@ def main():
     if args.action == "build":
         build(args)
     else:
-        media = verify(args.directory, args.anchor, current=args.action == "test")
+        media = verify(args.directory, args.anchor, current=args.action == "test", selection=args.profile)
         if args.action == "test":
             import efi_vm
             efi_vm.test(args, media)

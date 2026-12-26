@@ -1,5 +1,6 @@
 """Local EFI trust, transport and evidence checks. No real disks or network."""
 from pathlib import Path
+import importlib.util
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ import efi_vm
 
 
 class Media(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("cryptography"), "host-only Ed25519 verification")
     def test_identity_scope_rollback_and_changed_recipe(self):
         base = dict(schema="homestead-efi-media-v1", core=efi.CORE, generation=6,
                     anchor=efi.ANCHOR, core_manifest="1"*64, recipe=efi.recipe(efi.inputs(False)),
@@ -38,6 +40,31 @@ class Media(unittest.TestCase):
         self.assertNotIn(b"CONFIG_APPLE_BCE", generic["generic.config"])
         self.assertIn(b"CONFIG_APPLE_BCE=m", both["apple-t2-compat/kernel.config"])
         self.assertNotEqual(efi.recipe(generic), efi.recipe(both))
+
+    @unittest.skipUnless(importlib.util.find_spec("cryptography"), "host-only Ed25519 verification")
+    def test_profile_selection_uses_the_original_signed_inventory(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            profiles = {"generic":{"images":dict.fromkeys(efi.FILES, "1"*64)}}
+            base = dict(schema="homestead-efi-media-v1", core=efi.CORE, generation=6,
+                        anchor=efi.ANCHOR, core_manifest="1"*64, profiles=profiles)
+            pin = efi.sign(root, base)
+            with self.assertRaisesRegex(ValueError, "absent"):
+                efi.verify(root, pin, selection="apple-t2-compat")
+            with self.assertRaisesRegex(ValueError, "Invalid boot input"):
+                efi.verify(root, pin, selection="generic")
+            (root / "SHA256SUMS").write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, "checksum list"):
+                efi.verify(root, pin, selection="generic")
+
+    def test_native_test_staging_contains_recipe_without_changing_core_inputs(self):
+        import io
+        import tarfile
+        self.assertEqual(efi.homestead.inputs()[0], efi.CORE)
+        _, tar = efi.homestead.inputs(tests=True)
+        with tarfile.open(fileobj=io.BytesIO(tar)) as files:
+            self.assertTrue(all("efi/" + name in files.getnames() for name in efi.RECIPE))
+            self.assertNotIn("AGENTS.md", files.getnames())
 
     def test_no_host_login_or_release_material(self):
         files = efi.inputs(True)
@@ -68,13 +95,24 @@ class Media(unittest.TestCase):
             efi_vm.command(fw, private, "hvf", "sata", Path("/media.img"), "raw")
 
     def test_no_conflicting_success_or_wrong_boot(self):
-        valid = b"HOMESTEAD_EFI mapped generic sdb\nHOMESTEAD_EFI passed-recovery\nPower down"
-        efi_vm.validate(valid, "generic", "sata", "recovery", None)
+        valid = (b"HOMESTEAD_EFI mapped generic sdb\nHOMESTEAD_METRICS 1234 256000 7\n"
+                 b"HOMESTEAD_TARGET multi-user-zero-failed\nHOMESTEAD_EFI passed-recovery\nPower down")
+        measured = efi_vm.validate(valid, "generic", "sata", "recovery", None)
+        self.assertEqual(measured, dict(multi_user_us=1234, idle_used_kib=256000, running_services=7))
         for bad in (valid + valid, valid.replace(b"sdb", b"sda"), valid.replace(b"generic", b"apple-t2-compat"),
                     valid.replace(b"recovery", b"normal"), valid + b"\nHOMESTEAD_EFI reject-corrupt",
-                    valid.replace(b"Power down", b"Kernel panic")):
+                    valid.replace(b"Power down", b"Kernel panic"), valid + b"\nKERNEL PANIC",
+                    valid + b"\n[\x1b[0;31mFAILED\x1b[0m] Failed to start something.",
+                    valid.replace(b"TARGET", b"OTHER"), valid.replace(b"1234", b"0"),
+                    valid.replace(b"Power down", b"Restarting system"), valid + b"\nPower down"):
             with self.assertRaises(ValueError):
                 efi_vm.validate(bad, "generic", "sata", "recovery", None)
+        vm = valid.replace(b"recovery", b"vm")
+        with self.assertRaises(ValueError):
+            efi_vm.validate(vm, "generic", "sata", "vm", None)
+        vm = vm.replace(b"HOMESTEAD_TARGET", b"HOMESTEAD_LOGIN denied-then-accepted\n"
+                        b"HOMESTEAD_VAULT provision-broker-forge-lock-unlock-lock\nHOMESTEAD_TARGET")
+        self.assertEqual(efi_vm.validate(vm, "generic", "sata", "vm", None), measured)
         for fault, reason in efi_vm.FAILURES.items():
             out = b"HOMESTEAD_EFI reject-" + reason.encode() + b"\nPower down"
             efi_vm.validate(out, "generic", "usb", "normal", fault)
@@ -86,6 +124,20 @@ class Media(unittest.TestCase):
             f.write(bytes(512))
             with self.assertRaises(ValueError):
                 efi.gpt(f, {})
+
+    def test_fat_accounting(self):
+        sys.path.insert(0, str(ROOT / "efi"))
+        try:
+            spec = importlib.util.spec_from_file_location("efi_image", ROOT / "efi/image.py")
+            image = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(image)
+        finally:
+            sys.path.pop(0)
+        for amount in ("51 200", "51,200", "51200"):
+            self.assertEqual(image.esp_usage(65536, "  " + amount + " bytes free\n"), 14336)
+        for text in ("", "100000 bytes free", "1 file 1000 bytes"):
+            with self.assertRaises(ValueError):
+                image.esp_usage(65536, text)
 
 
 if __name__ == "__main__":

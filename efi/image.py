@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -129,12 +130,23 @@ def sign_loader(directory, volume):
         "-c", config, "-k", key, "-o", directory / "BOOTX64.EFI", *GRUB)
 
 
+def esp_usage(size, listing):
+    free = re.search(r"([0-9][0-9 ,]*) bytes free", listing)
+    if not free:
+        raise ValueError("Missing FAT free-space accounting")
+    used = size - int(re.sub(r"[^0-9]", "", free[1]))
+    if not 0 < used <= size:
+        raise ValueError("Invalid FAT allocation")
+    return used
+
+
 def partition(work, guids, volume):
     esp = work / "esp.fat"
     run("mkfs.fat", "--invariant", "-C", "-F", "32", "-i", volume, "-n", "HOMESTEAD",
         esp, "65536")
     run("mcopy", "-i", esp, "-s", work / "EFI", "::/")
-    run("mdir", "-i", esp, "::/EFI/BOOT/BOOTX64.EFI")
+    listing = subprocess.check_output(["mdir", "-i", esp, "::/EFI/BOOT/BOOTX64.EFI"], text=True)
+    used = esp_usage(esp.stat().st_size, listing)
     (work / "disk.cfg").write_text(render("genimage.cfg", guids))
     (work / "empty").mkdir()
     run("genimage", "--rootpath", work / "empty", "--tmppath", work / "tmp",
@@ -147,7 +159,7 @@ def partition(work, guids, volume):
         if data.count(blob) != 1:
             raise ValueError("Unexpected FAT allocation")
         offsets[name] = MIB + data.index(blob) + len(blob) // 2
-    return offsets
+    return offsets, used
 
 
 def verify_target(prepare, root):
@@ -196,7 +208,7 @@ def assemble(prepare, work, kernel, profile, source):
                          (work, ("rootfs.ext2", "verity.raw", "hardware.raw"))) for name in names})
     (boot / "manifest.json").write_bytes(canonical(manifest))
     sign_loader(boot, volume)
-    offsets = partition(work, guids, volume)
+    offsets, esp_used = partition(work, guids, volume)
     out = work / "export"
     out.mkdir()
     (work / "homestead.img").rename(out / "homestead.img")
@@ -208,7 +220,11 @@ def assemble(prepare, work, kernel, profile, source):
             out / ("apple-t2-compat-" + kit["version"] + ".tar"), "-C", work, "hardware.raw",
             "-C", boot, "vmlinuz", "vmlinuz.sig", "manifest.json", "manifest.json.sig", "grub.pub",
             "-C", work / "kit/lib/firmware", "LICENSE.amdgpu", "LICENSE.i915")
-    payload = {"directory":str(out), "images":{p.name:sha(p) for p in out.iterdir()},
+    sizes = {"kernel_bytes":(boot / "vmlinuz").stat().st_size,
+             "initramfs_bytes":(boot / "initramfs.gz").stat().st_size,
+             "kit_bytes":(work / "hardware.raw").stat().st_size,
+             "esp_bytes":(work / "esp.fat").stat().st_size, "esp_used_bytes":esp_used}
+    payload = {"directory":str(out), "images":{p.name:sha(p) for p in out.iterdir()}, "sizes":sizes,
                "offsets":offsets, "loader":sha(boot / "BOOTX64.EFI")}
     (work / "result.json").write_bytes(canonical(payload))
 

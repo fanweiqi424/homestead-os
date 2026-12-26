@@ -49,6 +49,7 @@ def inputs(root=ROOT, tests=False, profile="core"):
         files.extend(p for p in (root / directory).rglob("*") if not p.is_dir())
     if tests:
         files.extend([root / "homestead_defconfig", root / "build/core_defconfig"])
+        files.extend(p for p in (root / "efi").rglob("*") if not p.is_dir())
         for pattern in ("tests/*.py", "tests/*.c", "tests/*.cpp", "scripts/*.py", "scripts/*.rs", "schemas/*.json", "reference/*.py"):
             files.extend(f for f in root.glob(pattern) if f not in files)
     data = io.BytesIO()

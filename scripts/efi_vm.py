@@ -80,22 +80,40 @@ def console(cmd, mode, log, timeout):
 
 
 def validate(output, profile, bus, mode, fault):
+    output = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", output).replace(b"\r", b"")
     result = re.findall(rb"HOMESTEAD_EFI ([-a-z]+)", output)
-    if b"Kernel panic" in output:
-        raise ValueError("Kernel panic")
+    if re.search(rb"kernel panic|\[\s*FAILED\s*\]|failed to start |restarting system|"
+                 rb"reboot: (?:system halted|restarting)|watchdog: BUG:", output, re.I):
+        raise ValueError("Boot, service or shutdown failure")
     if fault:
         wanted = [("reject-" + FAILURES[fault]).encode()]
     else:
         device = {"usb":"sda", "sata":"sdb", "nvme":"nvme0n1"}[bus]
         marker = f"HOMESTEAD_EFI mapped {profile} {device}".encode()
-        if marker + b"\n" not in output.replace(b"\r", b""):
+        if marker + b"\n" not in output:
             raise ValueError("Missing verified device selection")
         wanted = [b"mapped", ("passed-" + mode).encode()]
     if result != wanted:
         raise ValueError("Unexpected UEFI outcome")
     if wanted[-1] not in (b"reject-loader", b"reject-payload"):
-        if b"Power down" not in output.rsplit(wanted[-1], 1)[1]:
+        if output.count(b"Power down") != 1 or b"Power down" not in output.rsplit(wanted[-1], 1)[1]:
             raise ValueError("Missing clean Linux shutdown")
+    if fault:
+        return {}
+    samples = re.findall(rb"^HOMESTEAD_METRICS ([0-9]+) ([0-9]+) ([0-9]+)$", output, re.M)
+    if len(samples) != 1 or not all(0 < int(n) < 2**63 for n in samples[0]):
+        raise ValueError("Missing or invalid live measurements")
+    events = [marker, b"HOMESTEAD_METRICS "]
+    if mode == "vm":
+        events.extend([b"HOMESTEAD_LOGIN denied-then-accepted",
+                       b"HOMESTEAD_VAULT provision-broker-forge-lock-unlock-lock"])
+    events.extend([b"HOMESTEAD_TARGET multi-user-zero-failed", b"HOMESTEAD_EFI " + wanted[-1]])
+    last = -1
+    for event in events:
+        if output.count(event) != 1 or output.index(event) <= last:
+            raise ValueError("Incomplete or conflicting guest evidence")
+        last = output.index(event)
+    return dict(zip(("multi_user_us", "idle_used_kib", "running_services"), map(int, samples[0])))
 
 
 def boot(args, run, profile, bus, mode, fault, offset=None):
@@ -124,7 +142,7 @@ def boot(args, run, profile, bus, mode, fault, offset=None):
         log = run / (label + ".log")
         output = console(cmd, mode, log, 480 if args.accel == "tcg" else 150)
         try:
-            validate(output, profile, bus, mode, fault)
+            metrics = validate(output, profile, bus, mode, fault)
         except ValueError as exc:
             raise RuntimeError(f"{exc}, see {log}") from None
         if bus == "sata":
@@ -133,7 +151,8 @@ def boot(args, run, profile, bus, mode, fault, offset=None):
                 raise ValueError("Unexpected writes to the SATA layer")
     seconds = round(time.monotonic() - started, 2)
     print(f"PASS {label} ({seconds}s)", flush=True)
-    return {"profile":profile, "bus":bus, "mode":mode, "fault":fault, "elapsed_s":seconds}
+    return {"profile":profile, "bus":bus, "mode":mode, "fault":fault, "elapsed_s":seconds,
+            "exit_status":0, "console_sha256":hashlib.sha256(output).hexdigest(), **metrics}
 
 
 def test(args, media):
@@ -162,7 +181,11 @@ def test(args, media):
             if hashlib.file_digest(f, "sha256").hexdigest() != profile["images"]["homestead.img"]:
                 raise ValueError("Media changed across acceptance")
     version = subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0]
-    evidence = dict(schema="homestead-efi-acceptance-v1", anchor=args.anchor, firmware=firmware,
+    sizes = {}
+    for name, profile in media["profiles"].items():
+        st = (args.directory / name / "homestead.img").stat()
+        sizes[name] = dict(profile["sizes"], logical_bytes=st.st_size, allocated_bytes=st.st_blocks * 512)
+    evidence = dict(schema="homestead-efi-acceptance-v1", anchor=args.anchor, firmware=firmware, sizes=sizes,
                     accel=args.accel, qemu=version, images={name:profile["images"]["homestead.img"]
                     for name, profile in media["profiles"].items()}, checks=results)
     (run / "evidence.json").write_bytes(canonical(evidence))

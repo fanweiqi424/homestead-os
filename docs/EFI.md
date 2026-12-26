@@ -38,6 +38,11 @@ python3 scripts/efi.py verify "$MEDIA" --anchor "$PIN"
 python3 scripts/efi.py test "$MEDIA" --anchor "$PIN"
 ```
 
+For a single edition, keep the top-level receipt and checksum list with
+its directory and add `--profile generic` or `--profile apple-t2-compat` to
+either command. The signed inventory must include that profile. Keep the
+recorded fingerprint separate from the media.
+
 The [host verifier](../scripts/efi.py) authenticates the receipt, checks
 both GPT copies, the FAT32 identifier, partition payloads and full file
 hashes. The test command also checks the current recipe. The
@@ -49,6 +54,20 @@ Each guest starts with a fresh copy of the variable store, four vCPUs,
 4 GiB RAM and no NIC. No direct kernel or initrd injection is used.
 A QEMU firmware flag enables a fixed health check and automatic shutdown
 in the temporary overlay. It accepts no commands. Logs stay private.
+The VM-only entry also tests a rejected and accepted private PTY login
+with a disposable non-root account, provisions a RAM-backed encrypted
+workspace, checks the broker and Forge, then locks, reopens and locks it.
+No existing user's password or storage is used. The reader requires
+ordered markers, a healthy multi-user target, zero failed units and
+clean shutdown. It checks for panic or service failures through process
+exit. Each accepted row records a digest of the console transcript.
+
+Measure guest boot using the monotonic timestamp of multi-user.target.
+After five idle seconds, report MemTotal minus MemAvailable and running
+services excluding the temporary check. The full QEMU elapsed time also
+includes firmware, menu delay, validation work and shutdown. Physical
+file allocation is measured at the export location and can change with
+copying and filesystem behavior.
 
 Each selected profile has a `homestead.img`, a signed `manifest.json` and
 its verification key. The Apple output also contains the versioned
