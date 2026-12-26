@@ -33,7 +33,7 @@ items and 31 software checks. Physical trials are scored separately.
 | --- | --- | --- |
 | 2. Hardware profiles | Explicit edition selection, generic isolation, MacBook kit compatibility, Lupercal dual EPYC/NUMA profile without NVIDIA or CUDA | Pending |
 | 3. Optional services | Ethernet backend, Wi-Fi and firmware policy, BlueZ, power/input/desktop integration contracts | Pending |
-| 4. Settings | Versioned read-only export, selective preview, supported imports with deferred fields preserved, rollback | Pending |
+| 4. Settings | Versioned read-only export, selective preview, supported imports with deferred fields preserved, rollback | [4/4 software checks](docs/SETTINGS.md) |
 | 5. Regression | Offline integrity failures and recovery, profile isolation, sanitized and authorized settings cases, final measured handoff | Pending |
 
 ## Phase 5 — Forge

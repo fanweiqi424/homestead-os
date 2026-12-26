@@ -16,6 +16,7 @@ points to the current sources. An observation in a VM applies only to that VM.
 | How does Forge qualify components? | [Source selection and owner controls](../FORGE.md), [reviewed recipes](../../native/package/homestead-core/src/src/forge/recipe.json), [guest checks](../../native/package/homestead-core/src/src/bin/homestead-check/forge.rs) |
 | How do I recheck the final pair? | [Eight suites and generation 6 fingerprint](../STATUS.md), [same-image checks](../../scripts/homestead.py) |
 | How do I build and check the EFI disks? | [Image recipe, hardware kits, trust and recovery](../EFI.md), [host verifier](../../scripts/efi.py), [firmware-only runner](../../scripts/efi_vm.py) |
+| How do I transfer preferences? | [Read-only export, import and rollback](../SETTINGS.md), [schema](../../schemas/settings-v1.json) |
 | What can the separate Human profile reuse? | [Local package decision and storage plan](human.md), [upstream catalogue](upstream-catalogue.md) |
 
 ## Security constraints

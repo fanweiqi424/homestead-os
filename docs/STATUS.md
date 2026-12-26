@@ -2,6 +2,21 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Settings migration, 2026-12-26 UTC
+
+The [portable settings workflow](SETTINGS.md) exports only allowlisted
+preferences. Four synthetic host cases passed. On this Mac a private
+default export validated 24 of 38 fields, including nine translations.
+Four sensitive inventory fields were excluded. A sanitized copy passed
+preview, import, time zone activation and rollback in the Linux builder.
+No personal profile is part of the repository or the boot media.
+
+The 453,088-byte `homestead-settings` command reuses existing Rust crate
+outputs. SHA-256 `63e0ab834eeb8bcb227010831cb04e74da6e605f338fe3312f7fa96b33cbcd7a`.
+The first 1.1.0 MacBook EFI boots also passed the shared guest fixture.
+Only the current shell time zone is applicable. Desktop and network
+settings are stored for later, with one previous version for rollback.
+
 ## Phase 6A firmware acceptance, 2026-12-26 UTC
 
 The owner restored Docker. The original builder account, generation 6

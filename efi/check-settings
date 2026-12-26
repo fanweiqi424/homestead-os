@@ -1,0 +1,35 @@
+#!/bin/sh
+# The same offline fixtures run in the builder and the disposable EFI guest.
+set -eu
+umask 077
+app=$1
+dir=$2
+mkdir "$dir"
+cd "$dir"
+unset TZ
+cat >one.json <<'JSON'
+{"schema":"homestead-settings-v1","settings":{"time_zone":"Etc/UTC","appearance":"dark","natural_scrolling":true}}
+JSON
+cat >two.json <<'JSON'
+{"schema":"homestead-settings-v1","settings":{"time_zone":"Pacific/Auckland","appearance":"light"}}
+JSON
+"$app" preview one.json appearance | grep -q '"preview":{"appearance":"dark"}'
+test ! -e settings-state-v1.json
+"$app" import . one.json time_zone | grep -q '"translated":\["time_zone"\]'
+if grep -q 'appearance' settings-state-v1.json; then exit 1; fi
+"$app" import . two.json | grep -q '"deferred":\["appearance","time_zone"\]'
+TZ=$("$app" timezone .)
+export TZ
+test "$TZ" = Pacific/Auckland
+"$app" status . | grep -q '"applied":\["time_zone"\]'
+"$app" rollback . >/dev/null
+test "$("$app" timezone .)" = Etc/UTC
+if "$app" rollback . 2>/dev/null; then exit 1; fi
+for payload in '{"password":"excluded"}' '{"appearance":true}' '{"bluetooth":[{"key":"excluded"}]}'; do
+    printf '{"schema":"homestead-settings-v1","settings":%s}' "$payload" >bad.json
+    if "$app" import . bad.json 2>/dev/null; then exit 1; fi
+done
+ln -s one.json link
+if "$app" import . link 2>/dev/null; then exit 1; fi
+test "$("$app" timezone .)" = Etc/UTC
+echo HOMESTEAD_SETTINGS preview-import-timezone-rollback

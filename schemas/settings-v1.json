@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "settings"
+  ],
+  "properties": {
+    "schema": {
+      "const": "homestead-settings-v1"
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "accent": {"type":"integer"},
+        "appearance": {"type":"string","minLength":1,"maxLength":256},
+        "auto_appearance": {"type":"boolean"},
+        "bluetooth": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "date_format": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "desktop_drives": {"type":"boolean"},
+        "desktop_external": {"type":"boolean"},
+        "desktop_icons": {"type":"boolean"},
+        "desktop_servers": {"type":"boolean"},
+        "display_scaling": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "dns": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "dock_autohide": {"type":"boolean"},
+        "dock_effect": {"type":"string","minLength":1,"maxLength":256},
+        "dock_magnification": {"type":"boolean"},
+        "dock_position": {"type":"string","minLength":1,"maxLength":256},
+        "dock_size": {"type":"integer"},
+        "increase_contrast": {"type":"boolean"},
+        "invert_colours": {"type":"boolean"},
+        "keyboard_delay": {"type":"integer"},
+        "keyboard_layouts": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "keyboard_repeat": {"type":"integer"},
+        "language": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "mouse_speed": {"type":"number"},
+        "natural_scrolling": {"type":"boolean"},
+        "power": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "proxy": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "reduce_motion": {"type":"boolean"},
+        "reduce_transparency": {"type":"boolean"},
+        "region": {"type":"string","minLength":1,"maxLength":256},
+        "time_24h": {"type":"boolean"},
+        "time_format": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}},
+        "time_zone": {"type":"string","minLength":1,"maxLength":256},
+        "trackpad_drag": {"type":"boolean"},
+        "trackpad_speed": {"type":"number"},
+        "trackpad_tap": {"type":"boolean"},
+        "voice_over": {"type":"boolean"},
+        "wallpaper": {"type":"string","minLength":1,"maxLength":256},
+        "wifi_names": {"type":"array","minItems":1,"maxItems":128,"items":{"type":"string","minLength":1,"maxLength":256}}
+      }
+    }
+  }
+}
