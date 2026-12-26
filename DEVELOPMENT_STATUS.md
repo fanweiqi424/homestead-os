@@ -7,10 +7,11 @@ checkpoints, authentication and release trust remain in place.
 
 ## Phase 6A — Universal EFI boot and temporary Apple hardware kit
 
-The EFI gate is complete. [Receipts, metrics and commands](docs/STATUS.md)
-cover 24/24 implementation milestones and 15/15 virtual checks on the
-same exported pair. Each edition passed 13 firmware boots. No direct
-kernel injection contributed to the EFI result.
+**Software complete.** [Receipts, measurements and commands](docs/STATUS.md)
+cover the EFI gate (24/24 implementation milestones and 15/15 acceptance
+checks) and the four additional objectives. Each of the three editions
+passed 13 firmware boots. No direct kernel injection contributed to the
+EFI result. Physical MacBook and Lupercal qualification are both 0%.
 
 1. [x] Recheck Phase 5, inspect the Intel Mac read-only and isolate all new outputs.
 2. [x] Separate the [generic profile](efi/generic.config) and
@@ -24,17 +25,17 @@ kernel injection contributed to the EFI result.
 ### Additional software checks after the EFI checkpoint
 
 All editions share one source tree and Core. The build selects the hardware.
-Automatic cross-device provisioning is out of scope. Each remaining
-objective adds four implementation items and four corresponding software
-checks. Together with the original EFI gate this gives 40 implementation
-items and 31 software checks. Physical trials are scored separately.
+Automatic cross-device provisioning is out of scope. Each objective below
+adds four implementation items and four software checks. Total 40/40
+implemented and 31/31 verified, with no failed or pending software checks.
+These counts exclude physical trials and restricted radio firmware.
 
 | Objective | Four items to implement and verify | Status |
 | --- | --- | --- |
-| 2. Hardware profiles | Explicit edition selection, generic isolation, MacBook kit compatibility, Lupercal dual EPYC/NUMA profile without NVIDIA or CUDA | 3/4 verified, final Lupercal run in progress |
+| 2. Hardware profiles | Explicit edition selection, generic isolation, MacBook kit compatibility, Lupercal dual EPYC/NUMA profile without NVIDIA or CUDA | 4/4 software checks |
 | 3. Optional services | Ethernet backend, Wi-Fi and firmware policy, BlueZ, power/input/desktop integration contracts | [4/4 software checks](docs/EFI.md#macbook-kit-operation) |
 | 4. Settings | Versioned read-only export, selective preview, supported imports with deferred fields preserved, rollback | [4/4 software checks](docs/SETTINGS.md) |
-| 5. Regression | Offline integrity failures and recovery, profile isolation, sanitized and authorized settings cases, final measured handoff | 3/4 verified, final report pending |
+| 5. Regression | Offline integrity failures and recovery, profile isolation, sanitized and authorized settings cases, final measured handoff | 4/4 software checks |
 
 ## Phase 5 — Forge
 

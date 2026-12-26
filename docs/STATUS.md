@@ -4,6 +4,16 @@ The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
 ## Phase 6A final editions, 2026-12-26 UTC
 
+Local implementation `3af481c`. All 39 firmware boots passed with zero
+unexpected exits. All three independent report replays passed. The
+software gate is complete. Physical tests remain pending. No deployment,
+firmware change, restricted firmware extraction or later phase started.
+
+Read-only host inventory identified MacBookPro16,1, Core i9-9880H at
+2.3 GHz, eight cores and 16 threads, 32 GB DDR4-2667, Radeon Pro 5500M
+8 GB, Intel UHD 630 and Apple T2, macOS 26.5.1 (25F80). This describes
+the development host and provides no Linux device validation.
+
 The final [EFI build](EFI.md) used `python3 -B scripts/efi.py build --profile all`
 on the unprivileged builder. One signed export covers three independent
 disks. Each contains the generation 6 root, the common settings command
@@ -28,6 +38,7 @@ verify_edition() {
 }
 verify_edition generic uefi-1798288465642448000 10224c16d7d8f78489972dec559492190d5bec87d9bb7036682d84c682c383cc
 verify_edition apple-t2-compat uefi-1798288471673051000 5e4b950717f0bee83df82dbbf6825e87f20b90daf662aa971054ee8dafd5d6c4
+verify_edition lupercal uefi-1798288723801163000 a5e4073331ec078b9bbd9690c589b1128bf77e5fa55c54c32ad5fa7fea4b75e0
 ```
 
 Use `python3 -B scripts/efi.py test "$MEDIA" --anchor "$PIN" --profile NAME`
@@ -56,6 +67,7 @@ speedup claims against the Phase 5 direct-kernel median.
 | Phase 5 | 7,877,632 | — | — | — | 2.278 / — | 200,172 | 7 |
 | Generic | 8,315,904 | 24,309,760 | 12,502,528 | 4,421,275,648 / 460,324,864 | 5.937 / 23.32 | 223,380 | 5 |
 | MacBook | 8,381,440 | 63,410,176 | 12,585,472 | 4,460,376,064 / 229,638,144 | 5.376 / 22.03 | 217,460 | 5 |
+| Lupercal | 8,315,904 | 24,309,760 | 12,503,040 | 4,421,275,648 / 195,035,136 | 5.247 / 22.23 | 247,528 | 5 |
 
 Root use remains 101,126,144 bytes. The initramfs is about 2.44 MB.
 The larger generic allocation comes from a long allocated extent in the
@@ -82,6 +94,16 @@ mitigation and microcode checks remain prerequisites for production.
   pinged wpa_supplicant and enumerated ALSA's null PCM. No radio
   association, physical device binding or speaker test is implied.
   [Hardware limits and operator controls](EFI.md#macbook-kit-operation).
+- Lupercal uses an independent disk identity with the same generic
+  kernel. A reader ordering defect initially rejected its VM transcript.
+  The regression test now requires the two-socket, two-node marker
+  after the vault checks. The complete Lupercal run passed with the
+  identical image. Neither EPYC hardware nor ECC or GPUs were tested.
+- For progress reporting, MacBook software covers the configuration
+  contract, verified package, module loads and safe absence of hardware.
+  The Lupercal profile covers its definition, kernel contract, disk
+  selection and emulated topology. Connectivity and settings follow
+  the four checks each in the [checklist](../DEVELOPMENT_STATUS.md).
 - Host regression passed 102 tests with seven platform skips. Native
   regression passed 158 tests with 16 skips. Both had 15 reference passes.
   The unchanged generation 6 verification remains 8/8. The 10 tooling
