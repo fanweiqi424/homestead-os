@@ -20,8 +20,8 @@ TOOLS = WORK / "tools"
 EPOCH = 1794939800
 MIB = 1024 * 1024
 BOOT = ("grub.cfg", "manifest.json", "vmlinuz", "initramfs.gz")
-GRUB = ("normal linux boot fat part_gpt search search_fs_uuid test echo serial terminal "
-        "pgp gcry_rsa gcry_sha256 gcry_sha512 gzio halt").split()
+GRUB = ("normal linux boot fat part_gpt search search_fs_uuid test echo configfile "
+        "memdisk tar pgp gcry_rsa gcry_sha256 gzio halt").split()
 
 
 def run(*args, **kwargs):
@@ -95,8 +95,9 @@ def initrd(prepare, work, profile, guids, core, kit):
         dest = early / Path(name).name
         shutil.copyfile(prepare.regular(TARGET, name), dest)
         dest.chmod(0o755)
-    for name in ("offline.nft", "firewall.conf"):
+    for name in ("offline.nft", "firewall.conf", "shutdown"):
         shutil.copyfile(HERE / name, early / name)
+    (early / "shutdown").chmod(0o755)
     params = {**guids, "HARDWARE_PROFILE":profile,
               "HASH_SECTORS":(work / "verity.raw").stat().st_size // 512,
               "KIT_SECTORS":(work / "hardware.raw").stat().st_size // 512,
@@ -110,6 +111,10 @@ def initrd(prepare, work, profile, guids, core, kit):
 
 def sign_loader(directory, volume):
     """Use one short-lived GRUB signing identity per image, in builder tmpfs only."""
+    work = directory.parent.parent
+    config = work / "boot/grub/grub.cfg"
+    config.parent.mkdir(parents=True)
+    config.write_text(render("loader.cfg", {"FAT_ID":volume[:4] + "-" + volume[4:]}))
     with tempfile.TemporaryDirectory(dir="/dev/shm") as home:
         env = {**os.environ, "GNUPGHOME":home}
         gpg = ["gpg", "--no-options", "--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
@@ -118,16 +123,17 @@ def sign_loader(directory, volume):
             run(*gpg, "--quick-generate-key", "Homestead disposable EFI validation", "rsa3072",
                 "sign", "0", env=env)
             run(*gpg, "--output", key, "--export", env=env)
-            for name in BOOT:
-                run(*gpg, "--digest-algo", "SHA256", "--detach-sign", directory / name, env=env)
-                run("gpgv", "--keyring", key, directory / (name + ".sig"), directory / name, env=env)
+            for path in [config, *(directory / name for name in BOOT)]:
+                run(*gpg, "--digest-algo", "SHA256", "--detach-sign", path, env=env)
+                run("gpgv", "--keyring", key, str(path) + ".sig", path, env=env)
         finally:
             run("gpgconf", "--kill", "gpg-agent", env=env)
-    config = directory.parent.parent / "loader.cfg"
-    config.write_text(render("loader.cfg", {"FAT_ID":volume[:4] + "-" + volume[4:]}))
-    run("grub-mkimage", "-O", "x86_64-efi", "-p", "/EFI/BOOT", "-d",
+    # GRUB's -c rescue interpreter lacks conditionals. Run the checks in
+    # normal mode from a signed embedded menu before reading the ESP menu.
+    run("tar", "--format=ustar", "-cf", work / "loader.tar", "-C", work, "boot")
+    run("grub-mkimage", "-O", "x86_64-efi", "-m", work / "loader.tar", "-d",
         TOOLS / "build/grub2-2.12/build-x86_64-efi/grub-core",
-        "-c", config, "-k", key, "-o", directory / "BOOTX64.EFI", *GRUB)
+        "-k", key, "-o", directory / "BOOTX64.EFI", *GRUB)
 
 
 def esp_usage(size, listing):

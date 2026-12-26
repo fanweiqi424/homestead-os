@@ -14,7 +14,7 @@ from verified_boot import canonical, plain
 
 CODE = "edk2-x86_64-code.fd"
 VARS = "edk2-i386-vars.fd"
-MODES = {"normal":None, "diagnostic":b"d", "recovery":b"r", "vm":b"v"}
+MODES = {"normal":None, "diagnostic":b"d", "recovery":b"r", "vm":b"q"}
 FAILURES = {"manifest.json":"loader", "grub.cfg":"loader", "vmlinuz":"payload",
             "initramfs.gz":"payload", "vmlinuz.sig":"payload", "DATA":"corrupt",
             "HASH":"corrupt", "KIT":"corrupt"}
@@ -53,7 +53,7 @@ def console(cmd, mode, log, timeout):
     output = bytearray()
     deadline = time.monotonic() + timeout
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT) as vm, log.open("xb") as f:
+                          stderr=subprocess.STDOUT) as vm, log.open("xb", buffering=0) as f:
         try:
             while True:
                 left = deadline - time.monotonic()
@@ -83,6 +83,7 @@ def validate(output, profile, bus, mode, fault):
     output = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", output).replace(b"\r", b"")
     result = re.findall(rb"HOMESTEAD_EFI ([-a-z]+)", output)
     if re.search(rb"kernel panic|\[\s*FAILED\s*\]|failed to start |restarting system|"
+                 rb"Unknown command |Unable to finalize remaining|"
                  rb"reboot: (?:system halted|restarting)|watchdog: BUG:", output, re.I):
         raise ValueError("Boot, service or shutdown failure")
     if fault:
@@ -99,6 +100,8 @@ def validate(output, profile, bus, mode, fault):
         if output.count(b"Power down") != 1 or b"Power down" not in output.rsplit(wanted[-1], 1)[1]:
             raise ValueError("Missing clean Linux shutdown")
     if fault:
+        if b"Could not detach DM" in output:
+            raise ValueError("Unexpected device-mapper failure")
         return {}
     samples = re.findall(rb"^HOMESTEAD_METRICS ([0-9]+) ([0-9]+) ([0-9]+)$", output, re.M)
     if len(samples) != 1 or not all(0 < int(n) < 2**63 for n in samples[0]):
@@ -107,12 +110,20 @@ def validate(output, profile, bus, mode, fault):
     if mode == "vm":
         events.extend([b"HOMESTEAD_LOGIN denied-then-accepted",
                        b"HOMESTEAD_VAULT provision-broker-forge-lock-unlock-lock"])
-    events.extend([b"HOMESTEAD_TARGET multi-user-zero-failed", b"HOMESTEAD_EFI " + wanted[-1]])
+    events.extend([b"HOMESTEAD_TARGET multi-user-zero-failed", b"HOMESTEAD_EFI " + wanted[-1],
+                   b"HOMESTEAD_DETACHED verity", b"Power down"])
     last = -1
     for event in events:
         if output.count(event) != 1 or output.index(event) <= last:
             raise ValueError("Incomplete or conflicting guest evidence")
         last = output.index(event)
+    # systemd attempts to detach the still-mounted root before pivoting to
+    # /run/initramfs. Only the shutdown helper can release the last reference.
+    for match in re.finditer(rb"Could not detach DM[^\n]*", output, re.I):
+        pivot = output.find(b"Returning to initrd...")
+        if not (output.index(wanted[-1]) < match.start() < pivot < output.index(events[-2])
+                and re.fullmatch(rb"Could not detach DM /dev/dm-\d+: Device or resource busy", match[0])):
+            raise ValueError("Unresolved device-mapper error")
     return dict(zip(("multi_user_us", "idle_used_kib", "running_services"), map(int, samples[0])))
 
 
@@ -155,6 +166,40 @@ def boot(args, run, profile, bus, mode, fault, offset=None):
             "exit_status":0, "console_sha256":hashlib.sha256(output).hexdigest(), **metrics}
 
 
+def cases():
+    yield "usb", "normal", None
+    yield "sata", "diagnostic", None
+    yield "nvme", "recovery", None
+    yield "nvme", "vm", None
+    for fault in FAILURES:
+        yield "usb", "normal", fault
+    yield "usb", "recovery", None
+
+
+def recheck(path, pin, media, anchor):
+    raw = plain(path, 128 * 1024)
+    if hashlib.sha256(raw).hexdigest() != pin:
+        raise ValueError("Unexpected EFI report digest")
+    report = json.loads(raw)
+    images = {n:p["images"]["homestead.img"] for n,p in media["profiles"].items()}
+    if (report["schema"] != "homestead-efi-acceptance-v1" or report["anchor"] != anchor
+            or report["images"] != images):
+        raise ValueError("EFI report mismatch")
+    expected = [(name, *case) for name in sorted(images, reverse=True) for case in cases()]
+    if len(expected) != len(report["checks"]):
+        raise ValueError("EFI report incomplete")
+    for case, row in zip(expected, report["checks"]):
+        name, bus, mode, fault = case
+        label = "-".join((name, bus, mode, fault or "intact"))
+        output = plain(path.parent / (label + ".log"), 4 * 1024 * 1024)
+        metrics = validate(output, *case)
+        if (case != tuple(row[k] for k in ("profile", "bus", "mode", "fault"))
+                or row["exit_status"] != 0 or row["elapsed_s"] <= 0
+                or hashlib.sha256(output).hexdigest() != row["console_sha256"]
+                or any(row[k] != v for k, v in metrics.items())):
+            raise ValueError("Invalid EFI evidence for " + label)
+
+
 def test(args, media):
     from efi import ARTIFACTS, gpt
     if ARTIFACTS.is_symlink() or any("," in str(p) for p in (ARTIFACTS, args.directory, args.firmware)):
@@ -171,12 +216,8 @@ def test(args, media):
         with (base / "homestead.img").open("rb") as stream:
             parts = gpt(stream, manifest["gpt"])
         offsets = {**profile["offsets"], **{key:parts[key][0] for key in ("DATA", "HASH", "KIT")}}
-        for bus, mode in (("usb", "normal"), ("sata", "diagnostic"), ("nvme", "recovery")):
-            results.append(boot(args, run, name, bus, mode, None))
-        results.append(boot(args, run, name, "nvme", "vm", None))
-        for fault in FAILURES:
-            results.append(boot(args, run, name, "usb", "normal", fault, offsets[fault]))
-        results.append(boot(args, run, name, "usb", "recovery", None))
+        for bus, mode, fault in cases():
+            results.append(boot(args, run, name, bus, mode, fault, offsets.get(fault)))
         with (base / "homestead.img").open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != profile["images"]["homestead.img"]:
                 raise ValueError("Media changed across acceptance")
@@ -188,4 +229,6 @@ def test(args, media):
     evidence = dict(schema="homestead-efi-acceptance-v1", anchor=args.anchor, firmware=firmware, sizes=sizes,
                     accel=args.accel, qemu=version, images={name:profile["images"]["homestead.img"]
                     for name, profile in media["profiles"].items()}, checks=results)
-    (run / "evidence.json").write_bytes(canonical(evidence))
+    data = canonical(evidence)
+    (run / "evidence.json").write_bytes(data)
+    print("Evidence SHA256", hashlib.sha256(data).hexdigest())

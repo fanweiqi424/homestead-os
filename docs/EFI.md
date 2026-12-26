@@ -38,6 +38,18 @@ python3 scripts/efi.py verify "$MEDIA" --anchor "$PIN"
 python3 scripts/efi.py test "$MEDIA" --anchor "$PIN"
 ```
 
+To audit an existing run without booting again, use its private evidence
+file and the digest recorded outside that directory.
+
+```sh
+python3 -B scripts/efi.py verify "$MEDIA" --anchor "$PIN" --evidence "$REPORT" --evidence-sha256 "$REPORT_SHA"
+```
+
+This checks each expected case, exit status, console digest, event sequence
+and measurement against the pinned report and authenticated images. A
+report covers the selected edition or the entire pair. It is local QA
+evidence and has no authority to sign or install a release.
+
 For a single edition, keep the top-level receipt and checksum list with
 its directory and add `--profile generic` or `--profile apple-t2-compat` to
 either command. The signed inventory must include that profile. Keep the
@@ -60,7 +72,20 @@ workspace, checks the broker and Forge, then locks, reopens and locks it.
 No existing user's password or storage is used. The reader requires
 ordered markers, a healthy multi-user target, zero failed units and
 clean shutdown. It checks for panic or service failures through process
-exit. Each accepted row records a digest of the console transcript.
+exit. The shutdown helper runs after systemd leaves the overlay. A busy
+root mapping during the first detach attempt is expected only before this
+pivot. The helper must confirm the verity devices have been removed before
+power-off. Each accepted row records a digest of the console transcript.
+
+Each edition runs 13 fresh firmware boots. USB normal, SATA diagnostics
+behind a blank disk and NVMe recovery exercise three transports. The VM
+check (`q`) uses NVMe. Eight private USB overlays each flip a byte in
+the manifest, menu, kernel, initramfs, kernel signature, root data, verity
+tree or kit. Recovery then boots the intact USB parent. USB and NVMe use
+read-only QEMU drives. SATA requires a writable front end, so an empty
+copy-on-write layer is checked for writes after exit. Linux sets the
+device and partitions read-only on all transports. The runner rehashes
+the image after the last guest.
 
 Measure guest boot using the monotonic timestamp of multi-user.target.
 After five idle seconds, report MemTotal minus MemAvailable and running
@@ -81,7 +106,8 @@ owner's existing authentication configuration. Never commit or publish it.
 1. UEFI loads `EFI/BOOT/BOOTX64.EFI` from the GPT disk's 64 MiB FAT32
    system partition. No boot entry, fixed disk number or Apple service is
    needed. Use a machine that supports x86-64 UEFI and the selected transport.
-2. The [embedded GRUB configuration](../efi/loader.cfg) resolves the FAT ID.
+2. The signed [embedded GRUB configuration](../efi/loader.cfg) runs in
+   GRUB normal mode from its internal memory disk and resolves the FAT ID.
    GRUB includes a per-image public key, requires signatures and restricts
    menu editing. It authenticates the component manifest and [menu](../efi/grub.cfg)
    and checks the kernel and initramfs as it loads them. See the
@@ -108,7 +134,10 @@ owner's existing authentication configuration. Never commit or publish it.
 **Firmware trust.** This development loader has no firmware Secure Boot
 signature. Verify the external Ed25519 receipt using the independently
 recorded fingerprint before use. An attacker able to replace the first EFI
-executable can also replace its embedded key. Internal signatures and verity
+executable can also replace its embedded key. The firmware, variable store,
+boot selection, GPT and FAT parsing and first EFI executable run before
+Homestead can authenticate external payloads. The trust check for these
+disk bytes is the independent offline receipt. Internal signatures and verity
 cannot establish firmware trust or an owner-enforced hardware rollback floor.
 The generation 6 pin and EFI validation keys are independent of component
 release keys. No release secret is loaded or rotated.

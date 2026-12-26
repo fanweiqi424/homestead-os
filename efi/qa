@@ -18,7 +18,7 @@ sleep 5
 used=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo)
 units=$(systemctl --no-legend --plain --type=service --state=running list-units)
 services=$(echo "$units" | awk '$1 != "efi-qa.service" && NF {n++} END {print n}')
-echo "HOMESTEAD_METRICS $boot_us $used $services"
+printf '\nHOMESTEAD_METRICS %s %s %s\n' "$boot_us" "$used" "$services"
 stage=efi
 test -d /sys/firmware/efi
 grep -q ' efi=noruntime' /proc/cmdline

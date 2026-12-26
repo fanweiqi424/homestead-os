@@ -1,0 +1,19 @@
+#!/bin/sh
+# systemd has stopped services and pivoted away from the verified overlay.
+export PATH=/bin
+if [ -e /qa ]; then exec >/dev/ttyS0 2>&1; fi
+busybox umount -l /oldroot || echo HOMESTEAD_EFI failed-unmount
+for name in hs-kit hs-verified; do
+    if dmsetup info "$name" >/dev/null 2>&1; then
+        dmsetup --noudevsync remove --retry "$name" || echo HOMESTEAD_EFI failed-detach
+    fi
+done
+if remaining=$(dmsetup ls) && ! echo "$remaining" | busybox grep -q '^hs-'; then
+    echo HOMESTEAD_DETACHED verity
+else
+    echo HOMESTEAD_EFI failed-final-mappings
+fi
+case "$1" in
+    reboot|kexec) busybox reboot -f ;;
+    *) busybox poweroff -f ;;
+esac

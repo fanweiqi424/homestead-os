@@ -27,7 +27,7 @@ DOMAIN = b"homestead/efi-media/ed25519/v1\0"
 PROFILES = ("generic", "apple-t2-compat")
 RECIPE = ("boot_defconfig", "generic.config", "tools.sh", "kernel.sh", "image.py", "sources.py",
           "firewall.conf", "offline.nft", "init", "qa", "qa.service", "loader.cfg", "grub.cfg",
-          "genimage.cfg")
+          "genimage.cfg", "shutdown")
 T2 = ("kernel.config", "patches.sha256", "firmware.sha256", "version")
 PACKAGE = "apple-t2-compat-1.0.0.tar"
 FILES = {"homestead.img", "manifest.json", "manifest.json.sig", "grub.pub"}
@@ -275,6 +275,9 @@ def main():
     p.add_argument("--fetch", action="store_true", help="allow small pinned HTTPS downloads on cache miss")
     for action in ("verify", "test"):
         p = sub.add_parser(action)
+        if action == "verify":
+            p.add_argument("--evidence", type=Path, help="check an existing firmware report and its logs")
+            p.add_argument("--evidence-sha256")
         p.add_argument("directory", type=Path)
         p.add_argument("--profile", choices=PROFILES, help="verify only this signed profile")
         p.add_argument("--anchor", required=True, help="independently recorded build fingerprint")
@@ -289,6 +292,11 @@ def main():
         if args.action == "test":
             import efi_vm
             efi_vm.test(args, media)
+        elif args.evidence or args.evidence_sha256:
+            if not (args.evidence and args.evidence_sha256):
+                cli.error("Supply both --evidence and --evidence-sha256")
+            import efi_vm
+            efi_vm.recheck(args.evidence, args.evidence_sha256, media, args.anchor)
         print(json.dumps({"verified":list(media["profiles"]), "core":media["core"]}))
 
 

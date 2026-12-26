@@ -7,15 +7,16 @@ checkpoints, authentication and release trust remain in place.
 
 ## Phase 6A — Universal EFI boot and temporary Apple hardware kit
 
-Resumed at `9735815`. [Builder diagnosis and resume commands](docs/STATUS.md).
-The EFI gate remains 13/24 implementation milestones and 0/15 virtual
-checks. Finish it and checkpoint before expanding the profiles.
+The EFI gate is complete. [Receipts, metrics and commands](docs/STATUS.md)
+cover 24/24 implementation milestones and 15/15 virtual checks on the
+same exported pair. Each edition passed 13 firmware boots. No direct
+kernel injection contributed to the EFI result.
 
 1. [x] Recheck Phase 5, inspect the Intel Mac read-only and isolate all new outputs.
 2. [x] Separate the [generic profile](efi/generic.config) and
    [versioned T2 kit](efi/apple-t2-compat/kernel.config) from Core.
-3. [ ] Build both signed GPT media sets with the original protected root.
-4. [ ] Verify normal, recovery and diagnostic UEFI boots, storage selection,
+3. [x] Build both signed GPT media sets with the original protected root.
+4. [x] Verify normal, recovery and diagnostic UEFI boots, storage selection,
    read-only operation, negative cases and subsystem checks through OVMF.
 5. [x] Document [image verification, owner-only physical trials and rollback](docs/EFI.md).
 6. [ ] Physical Apple and Lupercal validation remains outside the VM milestone.

@@ -96,7 +96,8 @@ class Media(unittest.TestCase):
 
     def test_no_conflicting_success_or_wrong_boot(self):
         valid = (b"HOMESTEAD_EFI mapped generic sdb\nHOMESTEAD_METRICS 1234 256000 7\n"
-                 b"HOMESTEAD_TARGET multi-user-zero-failed\nHOMESTEAD_EFI passed-recovery\nPower down")
+                 b"HOMESTEAD_TARGET multi-user-zero-failed\nHOMESTEAD_EFI passed-recovery\n"
+                 b"HOMESTEAD_DETACHED verity\nPower down")
         measured = efi_vm.validate(valid, "generic", "sata", "recovery", None)
         self.assertEqual(measured, dict(multi_user_us=1234, idle_used_kib=256000, running_services=7))
         for bad in (valid + valid, valid.replace(b"sdb", b"sda"), valid.replace(b"generic", b"apple-t2-compat"),
@@ -104,9 +105,17 @@ class Media(unittest.TestCase):
                     valid.replace(b"Power down", b"Kernel panic"), valid + b"\nKERNEL PANIC",
                     valid + b"\n[\x1b[0;31mFAILED\x1b[0m] Failed to start something.",
                     valid.replace(b"TARGET", b"OTHER"), valid.replace(b"1234", b"0"),
-                    valid.replace(b"Power down", b"Restarting system"), valid + b"\nPower down"):
+                    valid.replace(b"Power down", b"Restarting system"), valid + b"\nPower down",
+                    valid.replace(b"HOMESTEAD_DETACHED", b"NO_DETACH"),
+                    valid + b"\nCould not detach DM /dev/dm-0: Device or resource busy",
+                    valid + b"\nUnknown command 'if'"):
             with self.assertRaises(ValueError):
                 efi_vm.validate(bad, "generic", "sata", "recovery", None)
+        busy = b"Could not detach DM /dev/dm-0: Device or resource busy\n"
+        pivot = valid.replace(b"HOMESTEAD_DETACHED", busy + b"Returning to initrd...\nHOMESTEAD_DETACHED")
+        self.assertEqual(efi_vm.validate(pivot, "generic", "sata", "recovery", None), measured)
+        with self.assertRaises(ValueError):
+            efi_vm.validate(pivot.replace(b"busy", b"missing"), "generic", "sata", "recovery", None)
         vm = valid.replace(b"recovery", b"vm")
         with self.assertRaises(ValueError):
             efi_vm.validate(vm, "generic", "sata", "vm", None)
@@ -124,6 +133,21 @@ class Media(unittest.TestCase):
             f.write(bytes(512))
             with self.assertRaises(ValueError):
                 efi.gpt(f, {})
+
+    def test_console_receipt_requires_complete_unchanged_firmware_run(self):
+        media = {"profiles":{"generic":{"images":{"homestead.img":"0"*64}}}}
+        with tempfile.TemporaryDirectory() as name:
+            run = Path(name)
+            report = run / "evidence.json"
+            report.write_bytes(efi.canonical(dict(schema="homestead-efi-acceptance-v1",
+                anchor="1"*64, images={"generic":"0"*64}, checks=[])))
+            with self.assertRaisesRegex(ValueError, "digest"):
+                efi_vm.recheck(report, "2"*64, media, "1"*64)
+            pin = efi.fingerprint(report.read_bytes())
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                efi_vm.recheck(report, pin, media, "1"*64)
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                efi_vm.recheck(report, pin, media, "3"*64)
 
     def test_fat_accounting(self):
         sys.path.insert(0, str(ROOT / "efi"))

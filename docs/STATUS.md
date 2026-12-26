@@ -2,7 +2,77 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
-## Phase 6A resumption, 2026-12-26 UTC
+## Phase 6A firmware acceptance, 2026-12-26 UTC
+
+The owner restored Docker. The original builder account, generation 6
+evidence, both kernel caches and module inventories revalidated. No
+kernel rebuild or key rotation. The first real boots exposed a GRUB
+rescue parser limitation and a reserved hotkey. The signed embedded
+menu now runs in normal mode and uses `q` for the disposable VM check.
+The last verity device is released after pivoting to the shutdown helper.
+
+From the repository root, audit the exported copies and every console
+without rerunning QEMU. Keep this fingerprint separate from the media.
+
+```sh
+MEDIA="$PWD/.artifacts/efi-1798285587246027000"
+PIN=e446f57a927800ed61e479d10a119f0437dfe39edcea73d3e5496e7c4f997084
+REPORT="$PWD/.artifacts/uefi-1798285930702732000/evidence.json"
+REPORT_SHA=c0df4bc1163f4e1ff4700f4c1f9c3cd0f6c5c9d2aaac46473d5c3f7184b4e433
+python3 -B scripts/efi.py verify "$MEDIA" --anchor "$PIN" --evidence "$REPORT" --evidence-sha256 "$REPORT_SHA"
+```
+
+Use [the EFI guide](EFI.md) for the build, full retest, trust boundary,
+physical precautions and rollback. Each edition's `homestead.img`,
+`manifest.json` and detached signatures are under its profile name.
+`SHA256SUMS` also covers the standalone Apple archive. SHA-256 for each disk
+
+- generic `3b1ac61de09a419a981eb0c3db54c617a4b5f89bcc1d23be4bd3731d58c439aa`
+- apple-t2-compat `b7af48e1855051a2daab7be9357e587b41c57a86bc4e31c6b13c8801746db30e`
+
+**15/15 virtual checks** on the same pair, 26 firmware boots with fresh
+EDK II variables, QEMU 11.1.1 HVF, 4 vCPUs, 4 GiB and no network.
+The numbering matches the acceptance packet.
+
+| Checks | Evidence for each applicable edition |
+| --- | --- |
+| 1–4 | Firmware fallback path, GRUB kernel and signed initrd, GPT matching with verified mappings, multi-user target and no failed services |
+| 5 | Wrong password denied, disposable non-root user login confirmed by UID on a private PTY |
+| 6–7 | Generic lacks BCE and Navi firmware. T2 boots its separate kernel with resolvable modules and graphics files |
+| 8 | No parent digest change or SATA overlay allocation. Guest writes disappear from the RAM overlay |
+| 9–10 | Diagnostics on the second SATA drive, safe recovery on NVMe and USB, Forge mutating request denied |
+| 11 | Manifest, menu, kernel, initrd, kernel signature, root data, hash tree and kit mutations all rejected |
+| 12 | No emulated T2, internal GPU or radio required for a healthy target |
+| 13–14 | Temporary LUKS workspace provision, broker capabilities, Forge OpenBLAS discovery, lock, reopen and relock |
+| 15 | Final mapper removal, ordered power down or expected early rejection, clean process exit and no panic |
+
+The two disks use the same 4 GiB generation 6 filesystem as Phase 5,
+SHA-256 `e0bb998a90c6d509fd6f50a18501a62cca2ba5bddea864d02c6e087e2ae2b502`.
+Installed root usage remains 101,126,144 bytes. No added Core packages,
+Python or persistent QA service. Boot components reuse Linux, GRUB,
+BusyBox, util-linux and device-mapper. Bytes below include all hardware
+filesystem space and verity blocks in the kit column.
+
+| Edition | Kernel | Kit | ESP used of 67,108,864 | Logical / allocated disk | Boot s | Idle KiB | Services |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phase 5 | 7,877,632 | — | — | — | 2.278 | 200,172 | 7 |
+| Generic | 8,315,904 | 24,309,760 | 12,501,504 | 4,421,275,648 / 195,035,136 | 5.053 | 219,568 | 5 |
+| MacBook | 8,381,440 | 56,012,800 | 12,571,648 | 4,452,978,688 / 228,589,568 | 4.986 | 223,392 | 5 |
+
+The Phase 5 reference was a three-run direct-kernel median. EFI samples
+are single normal USB runs and measure Linux to multi-user, excluding
+firmware and the six-second GRUB countdown. Idle used memory is measured
+five seconds later. Compare as observations under different boot paths.
+No change to signed releases, previous checkpoints or physical devices.
+Firmware Secure Boot, physical MacBook and Lupercal remain unqualified.
+
+Regression commands included `python3 -B scripts/homestead.py test`
+(92 tests, 7 skips), `native-test --docker-context desktop-linux`
+(148 tests, 16 skips, native checks passed) and 15 reference passes on
+each platform. The existing eight Phase 5 reports still apply to the
+unchanged Core input. They do not qualify physical hardware.
+
+## Previous Phase 6A resumption, 2026-12-26 UTC
 
 The earlier exit 1 followed the requested stop during image assembly.
 The interrupted builder log ended with a verified generic kernel cache hit.

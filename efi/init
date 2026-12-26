@@ -96,6 +96,11 @@ mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$mapped" /run/kit || halt kit
 mount -t tmpfs -o mode=0700,size=1G tmpfs /changes
 mkdir /changes/upper /changes/work
 mount -t overlay overlay -o lowerdir=/lower,upperdir=/changes/upper,workdir=/changes/work /newroot
+# Keep these mounts reachable when systemd pivots back for shutdown.
+mkdir /run/lower /run/changes /run/initramfs /run/initramfs/oldroot
+mount -o move /lower /run/lower
+mount -o move /changes /run/changes
+cp -a /bin /lib /lib64 /early/shutdown /run/initramfs/
 mkdir -p /newroot/var/lib/homestead
 mount -t tmpfs -o mode=0755,size=256M,nodev,nosuid tmpfs /newroot/var/lib/homestead
 mount -o bind /run/kit/lib/modules /newroot/usr/lib/modules
@@ -117,6 +122,7 @@ case "$boot" in
         ;;
 esac
 if [ "$qa" = yes ]; then
+    : >/run/initramfs/qa
     cp /qa /newroot/run-efi-qa
     cp /qa.service "$units/efi-qa.service"
     ln -s ../efi-qa.service "$units/multi-user.target.wants/efi-qa.service"
