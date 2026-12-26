@@ -96,6 +96,7 @@ class Media(unittest.TestCase):
 
     def test_no_conflicting_success_or_wrong_boot(self):
         valid = (b"HOMESTEAD_EFI mapped generic sdb\nHOMESTEAD_METRICS 1234 256000 7\n"
+                 b"HOMESTEAD_SETTINGS preview-import-timezone-rollback\n"
                  b"HOMESTEAD_TARGET multi-user-zero-failed\nHOMESTEAD_EFI passed-recovery\n"
                  b"HOMESTEAD_DETACHED verity\nPower down")
         measured = efi_vm.validate(valid, "generic", "sata", "recovery", None)

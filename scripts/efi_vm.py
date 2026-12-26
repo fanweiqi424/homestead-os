@@ -20,7 +20,7 @@ FAILURES = {"manifest.json":"loader", "grub.cfg":"loader", "vmlinuz":"payload",
             "HASH":"corrupt", "KIT":"corrupt"}
 
 
-def command(firmware, folder, accel, bus, disk, fmt):
+def command(firmware, folder, accel, bus, disk, fmt, profile='generic', mode='normal'):
     # The SATA front end requires a writable node. Only a fresh private COW
     # layer can be attached that way. Verify it stayed empty after shutdown.
     if bus == "sata" and (fmt != "qcow2" or disk.parent != folder):
@@ -31,6 +31,14 @@ def command(firmware, folder, accel, bus, disk, fmt):
             "-no-reboot", "-fw_cfg", f"name=opt/homestead/qa,file={folder / 'qa'}",
             "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={firmware / CODE}",
             "-drive", f"if=pflash,unit=1,format=raw,file={folder / 'vars.fd'}"]
+    if profile == "apple-t2-compat" and mode == "diagnostic":
+        args[args.index("-nic")+1] = "user,model=e1000e,restrict=on,ipv6=off,net=192.0.2.0/24"
+        args.extend(["-fw_cfg", "name=opt/homestead/lan,string=isolated"])
+    if profile == "lupercal":
+        args[args.index("-smp")+1] = "4,sockets=2,cores=2,threads=1"
+        for node in range(2):
+            args.extend(["-object", f"memory-backend-ram,id=m{node},size=2G",
+                         "-numa", f"node,nodeid={node},cpus={node*2}-{node*2+1},memdev=m{node}"])
     options = f"if=none,id=media,file={disk},format={fmt}"
     if bus == "sata":
         args.extend(["-drive", f"if=none,id=empty,file={folder / 'empty.raw'},format=raw",
@@ -79,7 +87,7 @@ def console(cmd, mode, log, timeout):
     return bytes(output)
 
 
-def validate(output, profile, bus, mode, fault):
+def validate(output, profile, bus, mode, fault, legacy=False):
     output = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", output).replace(b"\r", b"")
     result = re.findall(rb"HOMESTEAD_EFI ([-a-z]+)", output)
     if re.search(rb"kernel panic|\[\s*FAILED\s*\]|failed to start |restarting system|"
@@ -107,9 +115,17 @@ def validate(output, profile, bus, mode, fault):
     if len(samples) != 1 or not all(0 < int(n) < 2**63 for n in samples[0]):
         raise ValueError("Missing or invalid live measurements")
     events = [marker, b"HOMESTEAD_METRICS "]
+    if not legacy:
+        events.append(b"HOMESTEAD_SETTINGS preview-import-timezone-rollback")
+    if profile == "apple-t2-compat" and mode == "diagnostic" and not legacy:
+        events.extend([b"HOMESTEAD_LINK e1000e-dhcp-offline",
+                       b"HOMESTEAD_MODULES bce-hid-trackpad-amd-intel-wifi-bluetooth",
+                       b"HOMESTEAD_SERVICES bluez-dbus-supplicant-alsa"])
     if mode == "vm":
         events.extend([b"HOMESTEAD_LOGIN denied-then-accepted",
                        b"HOMESTEAD_VAULT provision-broker-forge-lock-unlock-lock"])
+    if profile == "lupercal":
+        events.append(b"HOMESTEAD_NUMA two-sockets-two-nodes")
     events.extend([b"HOMESTEAD_TARGET multi-user-zero-failed", b"HOMESTEAD_EFI " + wanted[-1],
                    b"HOMESTEAD_DETACHED verity", b"Power down"])
     last = -1
@@ -149,7 +165,7 @@ def boot(args, run, profile, bus, mode, fault, offset=None):
             if bus == "sata":
                 with (folder / "empty.raw").open("xb") as empty:
                     empty.truncate(8 * 1024 * 1024)
-        cmd = command(args.firmware, folder, args.accel, bus, disk, fmt)
+        cmd = command(args.firmware, folder, args.accel, bus, disk, fmt, profile, mode)
         log = run / (label + ".log")
         output = console(cmd, mode, log, 480 if args.accel == "tcg" else 150)
         try:
@@ -182,7 +198,9 @@ def recheck(path, pin, media, anchor):
         raise ValueError("Unexpected EFI report digest")
     report = json.loads(raw)
     images = {n:p["images"]["homestead.img"] for n,p in media["profiles"].items()}
-    if (report["schema"] != "homestead-efi-acceptance-v1" or report["anchor"] != anchor
+    legacy = report["schema"] == "homestead-efi-acceptance-v1"
+    if (report["schema"] not in ("homestead-efi-acceptance-v1", "homestead-efi-acceptance-v2")
+            or report["anchor"] != anchor
             or report["images"] != images):
         raise ValueError("EFI report mismatch")
     expected = [(name, *case) for name in sorted(images, reverse=True) for case in cases()]
@@ -192,7 +210,7 @@ def recheck(path, pin, media, anchor):
         name, bus, mode, fault = case
         label = "-".join((name, bus, mode, fault or "intact"))
         output = plain(path.parent / (label + ".log"), 4 * 1024 * 1024)
-        metrics = validate(output, *case)
+        metrics = validate(output, *case, legacy=legacy)
         if (case != tuple(row[k] for k in ("profile", "bus", "mode", "fault"))
                 or row["exit_status"] != 0 or row["elapsed_s"] <= 0
                 or hashlib.sha256(output).hexdigest() != row["console_sha256"]
@@ -226,7 +244,7 @@ def test(args, media):
     for name, profile in media["profiles"].items():
         st = (args.directory / name / "homestead.img").stat()
         sizes[name] = dict(profile["sizes"], logical_bytes=st.st_size, allocated_bytes=st.st_blocks * 512)
-    evidence = dict(schema="homestead-efi-acceptance-v1", anchor=args.anchor, firmware=firmware, sizes=sizes,
+    evidence = dict(schema="homestead-efi-acceptance-v2", anchor=args.anchor, firmware=firmware, sizes=sizes,
                     accel=args.accel, qemu=version, images={name:profile["images"]["homestead.img"]
                     for name, profile in media["profiles"].items()}, checks=results)
     data = canonical(evidence)

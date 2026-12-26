@@ -1,0 +1,19 @@
+[Unit]
+Description=Optional MacBook wireless authentication on %i
+After=sys-subsystem-net-devices-%i.device
+BindsTo=sys-subsystem-net-devices-%i.device
+ConditionKernelCommandLine=homestead.profile=efi
+ConditionKernelCommandLine=!homestead.recovery=safe
+ConditionPathExists=/sys/class/net/%i/phy80211
+ConditionPathExists=/run/homestead-link/%i.conf
+
+[Service]
+Environment=LD_LIBRARY_PATH=/opt/homestead-mac/lib
+ExecStart=/opt/homestead-mac/bin/wpa_supplicant -Dnl80211 -i%i -c/run/homestead-link/%i.conf
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full
+PrivateTmp=yes
+LimitCORE=0
+StandardOutput=null
+StandardError=null

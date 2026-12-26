@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "platform": "MacBookPro16,1",
+  "cpu": "Intel Core i9-9880H",
+  "sockets": 1,
+  "logical_cpu_capacity": 16,
+  "memory": "32 GiB DDR4-2667",
+  "requires": ["GENERIC_CPU", "CPU_SUP_INTEL", "SMP", "X86_INTEL_PSTATE", "PM",
+               "POWER_SUPPLY", "ACPI_AC", "ACPI_BATTERY", "ACPI_BUTTON", "ACPI_FAN",
+               "ACPI_THERMAL", "THERMAL", "SENSORS_CORETEMP", "SENSORS_APPLESMC",
+               "INPUT_EVDEV", "APPLE_BCE", "MOUSE_BCM5974", "HID_APPLE", "USB_HID",
+               "USB_XHCI_PCI", "USB4", "BLK_DEV_NVME", "DRM_SIMPLEDRM", "FB_EFI",
+               "APPLE_GMUX", "DRM_AMDGPU", "DRM_AMD_DC", "DRM_I915", "ACPI_VIDEO",
+               "BACKLIGHT_CLASS_DEVICE", "E1000E", "USB_RTL8152", "USB_NET_CDCETHER",
+               "BRCMFMAC_PCIE", "CFG80211", "BT_HCIBTUSB", "BT_HCIBCM4377", "BT_LE",
+               "SND_PCM", "SND_HDA_INTEL"]
+}

@@ -104,6 +104,10 @@ cp -a /bin /lib /lib64 /early/shutdown /run/initramfs/
 mkdir -p /newroot/var/lib/homestead
 mount -t tmpfs -o mode=0755,size=256M,nodev,nosuid tmpfs /newroot/var/lib/homestead
 mount -o bind /run/kit/lib/modules /newroot/usr/lib/modules
+settings=/newroot/usr/bin/homestead-settings
+: >"$settings"
+mount -o bind /run/kit/homestead-settings "$settings"
+mount -o remount,bind,ro,nosuid,nodev,exec /run/kit/homestead-settings "$settings"
 for dir in /run/kit/lib/firmware/*; do
     [ -d "$dir" ] || continue
     dest=/newroot/usr/lib/firmware/${dir##*/}
@@ -114,6 +118,7 @@ done
 # Preserve the VM-only vault boundary. Native media use the same drop policy
 # through nft directly and never acquire a VM identity or workspace.
 units=/newroot/etc/systemd/system
+if [ -f /early/install ]; then sh /early/install; fi
 case "$boot" in
     *" homestead.profile=efi "*)
         mkdir -p "$units/homestead-offline-firewall.service.d"
@@ -123,6 +128,7 @@ case "$boot" in
 esac
 if [ "$qa" = yes ]; then
     : >/run/initramfs/qa
+    cp /early/check-settings /run/check-settings
     cp /qa /newroot/run-efi-qa
     cp /qa.service "$units/efi-qa.service"
     ln -s ../efi-qa.service "$units/multi-user.target.wants/efi-qa.service"

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "platform": "Lupercal",
+  "cpu": "AMD EPYC 7K62",
+  "sockets": 2,
+  "logical_cpu_capacity": 192,
+  "memory": "registered ECC",
+  "topology": "NUMA",
+  "storage": ["PCIe", "NVMe"],
+  "inventory_only": ["NVIDIA GeForce RTX 3090", "NVIDIA GeForce RTX 3060"],
+  "requires": ["GENERIC_CPU", "CPU_SUP_AMD", "SMP", "X86_X2APIC", "NUMA", "AMD_NUMA",
+               "AMD_IOMMU", "EDAC", "EDAC_AMD64", "X86_MCE_AMD", "PCI", "PCIEPORTBUS",
+               "PCIEAER", "BLK_DEV_NVME"]
+}

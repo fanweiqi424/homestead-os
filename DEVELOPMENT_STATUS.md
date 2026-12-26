@@ -21,9 +21,9 @@ kernel injection contributed to the EFI result.
 5. [x] Document [image verification, owner-only physical trials and rollback](docs/EFI.md).
 6. [ ] Physical Apple and Lupercal validation remains outside the VM milestone.
 
-### Updated scope after the EFI checkpoint
+### Additional software checks after the EFI checkpoint
 
-Use a single source tree, shared Core and explicitly selected build profiles.
+All editions share one source tree and Core. The build selects the hardware.
 Automatic cross-device provisioning is out of scope. Each remaining
 objective adds four implementation items and four corresponding software
 checks. Together with the original EFI gate this gives 40 implementation
@@ -31,10 +31,10 @@ items and 31 software checks. Physical trials are scored separately.
 
 | Objective | Four items to implement and verify | Status |
 | --- | --- | --- |
-| 2. Hardware profiles | Explicit edition selection, generic isolation, MacBook kit compatibility, Lupercal dual EPYC/NUMA profile without NVIDIA or CUDA | Pending |
-| 3. Optional services | Ethernet backend, Wi-Fi and firmware policy, BlueZ, power/input/desktop integration contracts | Pending |
+| 2. Hardware profiles | Explicit edition selection, generic isolation, MacBook kit compatibility, Lupercal dual EPYC/NUMA profile without NVIDIA or CUDA | 3/4 verified, final Lupercal run in progress |
+| 3. Optional services | Ethernet backend, Wi-Fi and firmware policy, BlueZ, power/input/desktop integration contracts | [4/4 software checks](docs/EFI.md#macbook-kit-operation) |
 | 4. Settings | Versioned read-only export, selective preview, supported imports with deferred fields preserved, rollback | [4/4 software checks](docs/SETTINGS.md) |
-| 5. Regression | Offline integrity failures and recovery, profile isolation, sanitized and authorized settings cases, final measured handoff | Pending |
+| 5. Regression | Offline integrity failures and recovery, profile isolation, sanitized and authorized settings cases, final measured handoff | 3/4 verified, final report pending |
 
 ## Phase 5 — Forge
 

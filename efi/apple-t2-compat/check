@@ -1,0 +1,59 @@
+# Only the private, isolated QEMU diagnostic case supplies this flag.
+if [ "$mode" = diagnostic ] && [ -r /sys/firmware/qemu_fw_cfg/by_name/opt/homestead/lan/raw ]; then
+    stage=adapter
+    [ "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/homestead/lan/raw)" = isolated ]
+    kit=/opt/homestead-mac
+    [ -x "$kit/bin/homestead-link" ]
+    grep -q ' /opt/homestead-mac ext4 ro' /proc/mounts
+    [ -s /usr/lib/firmware/regulatory.db.p7s ]
+    nic=
+    for port in /sys/class/net/*; do
+        [ -e "$port/device/driver/module" ] || continue
+        [ "$(readlink -f "$port/device/driver/module")" = /sys/module/e1000e ] || continue
+        nic=${port##*/}
+    done
+    [ -n "$nic" ]
+    stage=network-start
+    "$kit/bin/homestead-link" up "$nic"
+    stage=dhcp
+    i=0
+    until ip -4 addr show dev "$nic" | grep -q 'inet 192\.0\.2\.'; do
+        i=$((i+1)); [ "$i" -lt 20 ]; sleep 1
+    done
+    systemctl is-active --quiet systemd-networkd.service
+    stage=network-stop
+    "$kit/bin/homestead-link" down
+    if ip -4 addr show dev "$nic" | grep -q 'inet '; then exit 1; fi
+    test "$(nft -s list table inet homestead_offline | grep -c 'policy drop')" = 3
+    if nft -s list table inet homestead_offline | grep -q "$nic"; then exit 1; fi
+    echo HOMESTEAD_LINK e1000e-dhcp-offline
+    for driver in apple_bce hid_apple bcm5974 amdgpu i915 brcmfmac hci_bcm4377 btusb; do
+        stage="load-$driver"
+        modprobe "$driver"
+        [ -d "/sys/module/$driver" ]
+    done
+    echo HOMESTEAD_MODULES bce-hid-trackpad-amd-intel-wifi-bluetooth
+    stage=radio
+    systemctl start homestead-bluetooth.service
+    if systemctl is-active --quiet homestead-bluetooth.service; then exit 1; fi
+    export LD_LIBRARY_PATH=$kit/lib
+    "$kit/bin/bluetoothd" --version
+    "$kit/bin/bluetoothctl" --version
+    stage=bluez
+    "$kit/bin/bluetoothd" -n >/dev/null 2>&1 &
+    daemon=$!
+    sleep 1
+    busctl --system --quiet call org.bluez / org.freedesktop.DBus.ObjectManager GetManagedObjects
+    kill "$daemon"
+    wait "$daemon" || :
+    stage=supplicant
+    "$kit/bin/wpa_supplicant" -B -g /run/efi-wpa
+    "$kit/bin/wpa_cli" -g /run/efi-wpa ping | grep -q PONG
+    "$kit/bin/wpa_cli" -g /run/efi-wpa terminate | grep -q OK
+    stage=alsa
+    export ALSA_CONFIG_DIR=$kit/alsa
+    "$kit/bin/aplay" -L | grep -q '^null'
+    "$kit/bin/amixer" --version
+    unset LD_LIBRARY_PATH ALSA_CONFIG_DIR
+    echo HOMESTEAD_SERVICES bluez-dbus-supplicant-alsa
+fi

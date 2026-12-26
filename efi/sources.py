@@ -43,8 +43,12 @@ def files(apple):
 
 
 def check(apple, fetch=False):
-    for name, digest, url in files(apple):
-        dest = CACHE / name
+    inventory = [(CACHE / name, digest, url) for name, digest, url in files(apple)]
+    if apple:
+        inventory += [(CACHE.parent / "dl" / path, digest, "https://sources.buildroot.net/" + path)
+                      for path, digest in pins("services").items()]
+    for dest, digest, url in inventory:
+        name = dest.name
         if not dest.exists() and fetch:
             dest.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=dest.parent) as tmp:

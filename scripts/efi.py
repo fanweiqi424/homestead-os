@@ -24,21 +24,26 @@ CORE = "9b5fcb1b190b23268a3dd8fe4f4068ebfbee75bbd4cd042b755b6022929a07ae"
 ANCHOR = "d9f6c6504083f6eaee0aa172efdf7bfcca5bf7ba99ba83c92e5b6725f4b0a6d9"
 GENERATION = 6
 DOMAIN = b"homestead/efi-media/ed25519/v1\0"
-PROFILES = ("generic", "apple-t2-compat")
+PROFILES = ("generic", "apple-t2-compat", "lupercal")
 RECIPE = ("boot_defconfig", "generic.config", "tools.sh", "kernel.sh", "image.py", "sources.py",
           "firewall.conf", "offline.nft", "init", "qa", "qa.service", "loader.cfg", "grub.cfg",
-          "genimage.cfg", "shutdown")
-T2 = ("kernel.config", "patches.sha256", "firmware.sha256", "version")
-PACKAGE = "apple-t2-compat-1.0.0.tar"
+          "genimage.cfg", "shutdown", "settings.sh", "settings.rs", "check-settings")
+T2 = ("kernel.config", "patches.sha256", "firmware.sha256", "version", "hardware.json",
+      "services.config", "services.sh", "services.sha256", "services.py", "install",
+      "homestead-link", "homestead-bluetooth.service", "homestead-wifi@.service", "check")
+PACKAGE = "apple-t2-compat-1.1.0.tar"
 FILES = {"homestead.img", "manifest.json", "manifest.json.sig", "grub.pub"}
 RECEIPT = ("media.json", "media.sig", "media.pub")
 MIB = 2**20
 
 
-def inputs(apple):
+def inputs(apple, lupercal=False):
     files = {name:ROOT / "efi" / name for name in RECIPE}
+    if lupercal:
+        files["lupercal.json"] = ROOT / "efi/lupercal.json"
     if apple:
         files.update({"apple-t2-compat/" + name:ROOT / "efi/apple-t2-compat" / name for name in T2})
+    files["settings-v1.json"] = ROOT / "schemas/settings-v1.json"
     files["prepare.py"] = ROOT / "native/boot/prepare.py"
     files["builder.py"] = ROOT / "scripts/builder.py"
     files["recipe.json"] = ROOT / "build/recipe.json"
@@ -192,7 +197,8 @@ def verify(root, anchor, current=False, selection=None):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Expected a regular media directory")
     media = authenticate(root, anchor)
-    if current and media["recipe"] != recipe(inputs("apple-t2-compat" in media["profiles"])):
+    profiles = media["profiles"]
+    if current and media["recipe"] != recipe(inputs(PROFILES[1] in profiles, PROFILES[2] in profiles)):
         raise ValueError("Rebuild after a change to the EFI recipe")
     if plain(root / "SHA256SUMS", 4096) != sums(root, media):
         raise ValueError("Changed EFI checksum list")
@@ -202,7 +208,10 @@ def verify(root, anchor, current=False, selection=None):
         media = {**media, "profiles":{selection:media["profiles"][selection]}}
     for name, profile in media["profiles"].items():
         directory = root / name
-        expected = FILES | ({PACKAGE} if name == PROFILES[1] else set())
+        package = PACKAGE
+        if not current and "apple-t2-compat-1.0.0.tar" in profile["images"]:
+            package = "apple-t2-compat-1.0.0.tar"  # archived first acceptance
+        expected = FILES | ({package} if name == PROFILES[1] else set())
         if directory.is_symlink() or set(profile["images"]) != expected:
             raise ValueError("Incomplete EFI export")
         manifest = json.loads(plain(directory / "manifest.json", 65536))
@@ -226,9 +235,8 @@ def verify(root, anchor, current=False, selection=None):
 
 
 def build(args):
-    apple = args.profile != "generic"
-    selected = PROFILES if args.profile == "both" else (args.profile,)
-    data = inputs(apple)
+    selected = {"both":PROFILES[:2], "all":PROFILES}.get(args.profile, (args.profile,))
+    data = inputs(PROFILES[1] in selected, PROFILES[2] in selected)
     args.profile = "core"
     args.anchor, args.generation = ANCHOR, GENERATION
     args.workspace, args.container, args.key_id = "/workspace", "homestead-builder", None
@@ -271,7 +279,7 @@ def main():
     sub = cli.add_subparsers(dest="action", required=True)
     p = sub.add_parser("build")
     p.add_argument("--docker-context", default="desktop-linux")
-    p.add_argument("--profile", choices=(*PROFILES, "both"), default="both")
+    p.add_argument("--profile", choices=(*PROFILES, "both", "all"), default="both")
     p.add_argument("--fetch", action="store_true", help="allow small pinned HTTPS downloads on cache miss")
     for action in ("verify", "test"):
         p = sub.add_parser(action)

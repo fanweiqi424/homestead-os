@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -39,14 +40,34 @@ def render(name, values):
     return text
 
 
-def hardware(prepare, kernel, profile, work, identity):
+def kernel_profile(profile):
+    return "generic" if profile == "lupercal" else profile
+
+
+def hardware_contract(profile, config):
+    path = APPLE / "hardware.json" if profile == "apple-t2-compat" else HERE / "lupercal.json"
+    contract = json.loads(path.read_bytes())
+    features = dict(re.findall(r"^CONFIG_(\w+)=(\w+)$", config.read_text(), re.M))
+    missing = [key for key in contract["requires"] if features.get(key) not in ("y", "m")]
+    if int(features.get("NR_CPUS", 0)) < contract["logical_cpu_capacity"]:
+        missing.append("NR_CPUS")
+    if missing:
+        raise ValueError("Unmet hardware contract " + ", ".join(missing))
+    return contract
+
+
+def hardware(prepare, kernel, profile, work, identity, services):
     """Build an ext4 module tree with its own appended dm-verity hash area."""
     tree = work / "kit"
     shutil.copytree(kernel / "kit", tree, symlinks=True)
     release = (kernel / "src/include/config/kernel.release").read_text().strip()
     meta = {"name": profile, "kernel": release, "linux": "6.12.27",
             "config_sha256": prepare.sha256(kernel / "src/.config")}
+    if profile != "generic":
+        meta["contract"] = hardware_contract(profile, kernel / "src/.config")
     if profile == "apple-t2-compat":
+        module, output = services
+        meta["services"] = module.bundle(tree, CORE, output)
         meta.update(version=(APPLE / "version").read_text().strip(), patches=pins("patches"),
                     firmware=pins("firmware"), t2_commit=T2, firmware_commit=FIRMWARE)
         for name in meta["firmware"]:
@@ -54,13 +75,19 @@ def hardware(prepare, kernel, profile, work, identity):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(CACHE / name, dest)
             dest.chmod(0o644)
+    settings = Path(subprocess.check_output(["bash", HERE / "settings.sh"], text=True).strip())
+    if settings.parent.parent != WORK or settings.name != "homestead-settings":
+        raise ValueError("Unexpected settings executable")
+    shutil.copyfile(settings, tree / settings.name)
+    meta["settings"] = {"sha256":prepare.sha256(settings), "size":settings.stat().st_size,
+                        "schema":prepare.sha256(HERE / "settings-v1.json")}
     meta["modules"] = sorted(p.stem for p in tree.rglob("*.ko"))
     (tree / "hardware.json").write_bytes(canonical(meta))
     size = 0
     for path in tree.rglob("*"):
         if path.is_symlink():
             raise ValueError("Unexpected link in hardware package")
-        path.chmod(0o755 if path.is_dir() else 0o644)
+        path.chmod(0o755 if path.is_dir() or path.name == settings.name or path.parent == tree / "services/bin" else 0o644)
         os.utime(path, (EPOCH, EPOCH))
         size += path.stat().st_size
     tree.chmod(0o755)
@@ -98,14 +125,18 @@ def initrd(prepare, work, profile, guids, core, kit):
     for name in ("offline.nft", "firewall.conf", "shutdown"):
         shutil.copyfile(HERE / name, early / name)
     (early / "shutdown").chmod(0o755)
+    if profile == "apple-t2-compat":
+        shutil.copyfile(APPLE / "install", early / "install")
+    shutil.copyfile(HERE / "check-settings", early / "check-settings")
     params = {**guids, "HARDWARE_PROFILE":profile,
               "HASH_SECTORS":(work / "verity.raw").stat().st_size // 512,
               "KIT_SECTORS":(work / "hardware.raw").stat().st_size // 512,
               "KIT_BLOCKS":kit["blocks"], "KIT_DATA_SECTORS":kit["blocks"] * 8,
               "KIT_ROOT":kit["root"], "KIT_SALT":kit["salt"]}
     (work / "init").write_text(render("init", params))
-    for name in ("qa", "qa.service"):
-        shutil.copyfile(HERE / name, work / name)
+    extra = (APPLE / "check").read_text() if profile == "apple-t2-compat" else ""
+    (work / "qa").write_text(render("qa", {"# EDITION_CHECKS":extra}))
+    shutil.copyfile(HERE / "qa.service", work / "qa.service")
     return prepare.populate(TARGET, tree, work, core["root"], core["salt"], core["data_blocks"])
 
 
@@ -184,7 +215,7 @@ def verify_target(prepare, root):
             raise ValueError("Changed Core boot dependency " + path)
 
 
-def assemble(prepare, work, kernel, profile, source):
+def assemble(prepare, work, kernel, profile, source, services):
     sha = prepare.sha256
     root = CORE / "images/rootfs.ext2"
     if (root.is_symlink() or not root.is_file() or sha(root) != source["images"]["rootfs.ext2"]
@@ -201,10 +232,13 @@ def assemble(prepare, work, kernel, profile, source):
     guids = {name + "_GUID":str(uuid.uuid5(identity, name))
              for name in ("DISK", "ESP", "DATA", "HASH", "KIT")}
     volume = identity.hex[:8].upper()
-    kit = hardware(prepare, kernel, profile, work, identity)
+    kit = hardware(prepare, kernel, profile, work, identity, services)
     ramdisk = initrd(prepare, work, profile, guids, source["verity"], kit["verity"])
     (boot / "initramfs.gz").write_bytes(ramdisk)
-    (boot / "grub.cfg").write_text(render("grub.cfg", {"HARDWARE_PROFILE":profile}))
+    masks = "systemd.mask=systemd-networkd.service systemd.mask=systemd-networkd.socket"
+    (boot / "grub.cfg").write_text(render("grub.cfg", {
+        "HARDWARE_PROFILE":profile, "LOCK_NETWORK":masks,
+        "LINK_POLICY":"" if profile == "apple-t2-compat" else masks}))
     manifest = dict(schema="homestead-efi-v1", profile=profile, hardware=kit,
                     core_revision=source["revision"], core_generation=source["generation"],
                     core_manifest_sha256=sha(HERE / "boot.json"), verity=source["verity"],
@@ -239,7 +273,7 @@ def main():
     import fcntl
     import prepare
     parser = argparse.ArgumentParser()
-    parser.add_argument("profile", choices=["generic", "apple-t2-compat"])
+    parser.add_argument("profile", choices=["generic", "apple-t2-compat", "lupercal"])
     parser.add_argument("--fetch", action="store_true")
     args = parser.parse_args()
     if os.getuid() == 0 or HERE.parent.parent != WORK / "runs":
@@ -249,17 +283,27 @@ def main():
     work = HERE.parent / args.profile
     work.mkdir(mode=0o700)
     # Buildroot and kernel outputs have their own guarded, incremental caches.
+    driver = kernel_profile(args.profile)
+    services = None
     with (work / "build.log").open("xb") as log:
         run("bash", HERE / "tools.sh", stdout=log, stderr=subprocess.STDOUT)
-        run("bash", HERE / "kernel.sh", args.profile, stdout=log, stderr=subprocess.STDOUT)
+        if driver == "apple-t2-compat":
+            sys.path.insert(0, str(APPLE))
+            import services
+            run("bash", APPLE / "services.sh", stdout=log, stderr=subprocess.STDOUT)
+            directory = Path((work / "build.log").read_text().splitlines()[-1])
+            if directory.parent != WORK or not directory.name.startswith("services-"):
+                raise ValueError("Missing services build")
+            services = services, directory
+        run("bash", HERE / "kernel.sh", driver, stdout=log, stderr=subprocess.STDOUT)
     kernel = Path((work / "build.log").read_text().splitlines()[-1])
-    if kernel.parent != WORK or not kernel.name.startswith(args.profile + "-"):
+    if kernel.parent != WORK or not kernel.name.startswith(driver + "-"):
         raise ValueError("Missing kernel build result")
     with (STATE / "build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         os.environ.update(PATH=str(TOOLS / "host/bin") + ":" + str(TOOLS / "host/sbin") +
                           ":/usr/bin:/bin", LC_ALL="C", TZ="UTC", SOURCE_DATE_EPOCH=str(EPOCH))
-        assemble(prepare, work, kernel, args.profile, source)
+        assemble(prepare, work, kernel, args.profile, source, services)
     print((work / "result.json").read_text().strip())
 
 

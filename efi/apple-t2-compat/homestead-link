@@ -1,0 +1,64 @@
+#!/bin/sh
+# One explicit, volatile, IPv4 client. No stored profiles or boot activation.
+set -eu
+export PATH=/usr/sbin:/usr/bin
+umask 077
+[ "$(id -u)" = 0 ]
+grep -qw 'homestead.profile=efi' /proc/cmdline
+if grep -qw 'homestead.recovery=safe' /proc/cmdline; then exit 1; fi
+state=/run/homestead-link
+mkdir -p "$state"
+chmod 700 "$state"
+exec 9>"$state/lock"
+flock -n 9
+network=/run/systemd/network/00-homestead.network
+down() {
+    [ -f "$state/interface" ] || return 0
+    { echo 'delete table inet homestead_offline'; cat /run/offline.nft; } | nft -f - || return 1
+    nic=$(cat "$state/interface")
+    systemctl stop systemd-networkd.socket systemd-networkd.service
+    if [ -d "/sys/class/net/$nic/phy80211" ]; then systemctl stop "homestead-wifi@$nic.service"; fi
+    if [ -e "/sys/class/net/$nic" ]; then
+        ip -4 addr flush dev "$nic"
+        ip link set "$nic" down
+    fi
+    rm -f "$network" "$state/interface"
+}
+case "$*" in
+    down) down; exit ;;
+    'up '*) [ "$#" = 2 ] ;;
+    *) echo "Usage: homestead-link up INTERFACE | down" >&2; exit 2 ;;
+esac
+nic=$2
+case "$nic" in ''|lo|*[!a-zA-Z0-9_]*) exit 2 ;; esac
+[ ! -e "$state/interface" ]
+[ -e "/sys/class/net/$nic/device" ]
+[ "$(cat "/sys/class/net/$nic/type")" = 1 ]
+systemctl is-active --quiet homestead-offline-firewall.service
+if [ -d "/sys/class/net/$nic/phy80211" ]; then
+    [ -f "$state/$nic.conf" ] && [ ! -L "$state/$nic.conf" ] || exit 1
+    chmod 600 "$state/$nic.conf"
+fi
+echo "$nic" >"$state/interface"
+trap 'down' EXIT
+mkdir -p /run/systemd/network
+cat >"$network" <<END
+[Match]
+Name=$nic
+[Network]
+DHCP=ipv4
+IPv6AcceptRA=no
+LinkLocalAddressing=no
+END
+chmod 644 "$network"
+# Keep the offline table's drop policies. Authorize only this device,
+# DHCP and replies to outbound IPv4 clients. No listening or forwarding.
+nft -f - <<END
+insert rule inet homestead_offline input iifname "$nic" udp sport 67 udp dport 68 accept
+insert rule inet homestead_offline input iifname "$nic" ip protocol { tcp, udp, icmp } ct state established,related accept
+insert rule inet homestead_offline output oifname "$nic" ip protocol { tcp, udp, icmp } accept
+END
+if [ -d "/sys/class/net/$nic/phy80211" ]; then systemctl start "homestead-wifi@$nic.service"; fi
+systemctl start systemd-networkd.service
+systemctl is-active --quiet systemd-networkd.service
+trap - EXIT

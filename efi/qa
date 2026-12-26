@@ -2,7 +2,7 @@
 # Fixed checks only. Never print raw inventory, policy or authentication data.
 set -eu
 stage=efi
-trap 'echo "HOMESTEAD_EFI failed-$stage"; systemctl --no-block poweroff' EXIT
+trap 'echo "HOMESTEAD_EFI failed-$stage" >/dev/ttyS0; systemctl --no-block poweroff' EXIT
 healthy() {
     systemctl is-active --quiet multi-user.target
     systemctl is-system-running --quiet
@@ -15,6 +15,10 @@ healthy
 stage=measurement
 boot_us=$(systemctl show multi-user.target -p ActiveEnterTimestampMonotonic --value)
 sleep 5
+# serial-getty uses TTYVHangup on startup, invalidating existing descriptors.
+# Keep the real login service active and open its terminal only once settled.
+systemctl is-active --quiet serial-getty@ttyS0.service
+exec >/dev/ttyS0
 used=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo)
 units=$(systemctl --no-legend --plain --type=service --state=running list-units)
 services=$(echo "$units" | awk '$1 != "efi-qa.service" && NF {n++} END {print n}')
@@ -40,7 +44,7 @@ test ! -e /usr/bin/python3
 stage=hardware
 boot=" $(cat /proc/cmdline) "
 case "$boot" in
-    *" homestead.hardware=generic "*)
+    *" homestead.hardware=generic "*|*" homestead.hardware=lupercal "*)
         test "$(uname -r)" = 6.12.27-homestead-efi
         ! modprobe -n apple_bce >/dev/null 2>&1 || exit 1
         test ! -e /usr/lib/firmware/amdgpu/navi14_smc.bin
@@ -57,6 +61,8 @@ case "$boot" in
     *) exit 1 ;;
 esac
 homestead-hardware --compact --no-tools | grep -q '"schema_version":"1.1"'
+stage=settings
+sh /run/check-settings /usr/bin/homestead-settings /run/settings-test
 stage=core
 systemctl is-active --quiet homestead-core.service
 homestead-core verify | grep -q '"verified_payloads":true'
@@ -133,6 +139,14 @@ case "$boot" in
         echo HOMESTEAD_VAULT provision-broker-forge-lock-unlock-lock
         mode=vm ;;
     *) mode=normal ;;
+esac
+# EDITION_CHECKS
+case "$boot" in
+    *" homestead.hardware=lupercal "*)
+        stage=numa
+        test "$(cat /sys/devices/system/node/online)" = 0-1
+        test "$(awk '/^physical id/ {a[$NF]=1} END {for (i in a) n++; print n}' /proc/cpuinfo)" = 2
+        echo HOMESTEAD_NUMA two-sockets-two-nodes ;;
 esac
 stage=final-health
 healthy

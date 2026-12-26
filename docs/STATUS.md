@@ -2,6 +2,91 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Phase 6A final editions, 2026-12-26 UTC
+
+The final [EFI build](EFI.md) used `python3 -B scripts/efi.py build --profile all`
+on the unprivileged builder. One signed export covers three independent
+disks. Each contains the generation 6 root, the common settings command
+and its own hardware profile. No automatic provisioning. The two original
+kernel receipts below matched again. The EFI signing identities are
+disposable, separate from the established release keys.
+
+### Verify the local exports and firmware reports
+
+Run from the checkout. The two required editions passed all 15 checks
+in the [matrix](#phase-6a-firmware-acceptance-2026-12-26-utc). Each
+report covers 13 fresh OVMF boots and whole-disk hashes before and after.
+The evidence verifier also replays the private console logs against the
+expected transport, mode, markers, failures and shutdown.
+
+```sh
+MEDIA="$PWD/.artifacts/efi-1798288025702752000"
+PIN=972a5e162e1e0e9e89af3a071deb5981e323af4a754ae427bd668df18a5c524b
+verify_edition() {
+    python3 -B scripts/efi.py verify "$MEDIA" --anchor "$PIN" --profile "$1" \
+        --evidence "$PWD/.artifacts/$2/evidence.json" --evidence-sha256 "$3"
+}
+verify_edition generic uefi-1798288465642448000 10224c16d7d8f78489972dec559492190d5bec87d9bb7036682d84c682c383cc
+verify_edition apple-t2-compat uefi-1798288471673051000 5e4b950717f0bee83df82dbbf6825e87f20b90daf662aa971054ee8dafd5d6c4
+```
+
+Use `python3 -B scripts/efi.py test "$MEDIA" --anchor "$PIN" --profile NAME`
+only to create fresh evidence. Store the pin and report hashes apart
+from the images. The unsigned EFI executable and initial firmware path
+require offline verification. No physical disks or firmware were changed.
+
+| File under MEDIA | SHA-256 |
+| --- | --- |
+| `generic/homestead.img` | `c3c5d95e1a21fd283d4596c9fc30b69a45dc068e1c771f7229476c5394ac50b6` |
+| `apple-t2-compat/homestead.img` | `ee027d63b7bae6b3c8faf1d1da0bfebbfe6827c8acd14fefac8ea9bb14f0d0be` |
+| `apple-t2-compat/apple-t2-compat-1.1.0.tar` | `e1e81c175eb828726a9458100ae00eca3b3b35a967fa835c33f6ea188a0b3e47` |
+| `lupercal/homestead.img` | `5d1a354c0c0b9167a903115f8d78c33776e149228ffb42356d4a11c4fee947ef` |
+| `SHA256SUMS` | `3e67f892f56efe8a242744cce10a634680e74380ddabb92a5d4fcbea3a926492` |
+
+### Final measurements
+
+Sizes in bytes. Normal USB boot measures Linux to multi-user, then idle
+memory and resident service count after five seconds. QEMU elapsed time
+also includes firmware, menu, checks and shutdown. One observation per
+edition, with independent guests overlapping. These timings do not support
+speedup claims against the Phase 5 direct-kernel median.
+
+| Edition | Kernel | Kit | ESP used / 67,108,864 | Logical / allocated disk | Linux / QEMU s | Idle KiB | Services |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phase 5 | 7,877,632 | — | — | — | 2.278 / — | 200,172 | 7 |
+| Generic | 8,315,904 | 24,309,760 | 12,502,528 | 4,421,275,648 / 460,324,864 | 5.937 / 23.32 | 223,380 | 5 |
+| MacBook | 8,381,440 | 63,410,176 | 12,585,472 | 4,460,376,064 / 229,638,144 | 5.376 / 22.03 | 217,460 | 5 |
+
+Root use remains 101,126,144 bytes. The initramfs is about 2.44 MB.
+The larger generic allocation comes from a long allocated extent in the
+otherwise identical root partition. Sparse file allocation varies on APFS.
+The field is independent of installed size. The Apple-only services occupy
+about 7.33 MB in the kit, with six shared Core libraries and seven new
+ones. No additional default resident service or target Python runtime.
+The guest logged a RETBleed mitigation warning under HVF. Hardware-specific
+mitigation and microcode checks remain prerequisites for production.
+
+### What changed after the first accepted pair
+
+- `025ca27` completed the firmware gate. `ce2659f` added settings transfer.
+  The final images include that command and keep the signed Core root
+  and hash tree byte-identical. The original acceptance receipts below
+  remain independently verifiable.
+- Two intermediate profiles reached the login prompt without completing
+  QA. The serial getty resets the terminal on startup. QA now checks
+  that getty is active before opening the serial descriptor. A failed
+  test service powers down and cannot supply a success receipt.
+- Mac diagnostics ran DHCP on a restricted e1000e network, restored
+  the offline firewall, loaded apple_bce, hid_apple, bcm5974, amdgpu,
+  i915, brcmfmac, hci_bcm4377 and btusb, queried BlueZ over D-Bus,
+  pinged wpa_supplicant and enumerated ALSA's null PCM. No radio
+  association, physical device binding or speaker test is implied.
+  [Hardware limits and operator controls](EFI.md#macbook-kit-operation).
+- Host regression passed 102 tests with seven platform skips. Native
+  regression passed 158 tests with 16 skips. Both had 15 reference passes.
+  The unchanged generation 6 verification remains 8/8. The 10 tooling
+  tests and the knowledge index check passed.
+
 ## Settings migration, 2026-12-26 UTC
 
 The [portable settings workflow](SETTINGS.md) exports only allowlisted

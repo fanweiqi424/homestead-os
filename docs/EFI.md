@@ -14,11 +14,13 @@ accepting any EFI inputs. Keep the Mac on AC power and the builder idle.
 
 ```sh
 python3 scripts/homestead.py verify-evidence --docker-context desktop-linux --generation 6 --anchor d9f6c6504083f6eaee0aa172efdf7bfcca5bf7ba99ba83c92e5b6725f4b0a6d9
-python3 scripts/efi.py build --profile both
+python3 scripts/efi.py build --profile all
 ```
 
-Use `--profile generic` for an independent build with no Apple package inputs.
-Use `--profile apple-t2-compat` to build just that variant. Only add `--fetch`
+Use `--profile generic` for an independent build without Apple inputs,
+`--profile apple-t2-compat` for the 2019 MacBook or `--profile lupercal`
+for the dual EPYC profile. `both` builds the generic and MacBook pair.
+There is no automatic hardware provisioning. Only add `--fetch`
 when authorized to fill missing pinned sources over HTTPS. A changed file
 fails verification. The [source list](../efi/sources.py) and Buildroot hashes
 cover host tools. Buildroot draws remaining packages from the local download
@@ -47,12 +49,12 @@ python3 -B scripts/efi.py verify "$MEDIA" --anchor "$PIN" --evidence "$REPORT" -
 
 This checks each expected case, exit status, console digest, event sequence
 and measurement against the pinned report and authenticated images. A
-report covers the selected edition or the entire pair. It is local QA
+report covers exactly the editions selected for that run. It is local QA
 evidence and has no authority to sign or install a release.
 
 For a single edition, keep the top-level receipt and checksum list with
-its directory and add `--profile generic` or `--profile apple-t2-compat` to
-either command. The signed inventory must include that profile. Keep the
+its directory and add the same `--profile NAME` to the test and verify
+commands. The signed inventory must include that profile. Keep the
 recorded fingerprint separate from the media.
 
 The [host verifier](../scripts/efi.py) authenticates the receipt, checks
@@ -63,9 +65,15 @@ The MacPorts firmware directory is the default. Set `--firmware DIR` for a
 different directory with matching `edk2-x86_64-code.fd` and
 `edk2-i386-vars.fd`. Select `--accel hvf`, `kvm` or `tcg` as appropriate.
 Each guest starts with a fresh copy of the variable store, four vCPUs,
-4 GiB RAM and no NIC. No direct kernel or initrd injection is used.
+4 GiB RAM and no NIC except the MacBook diagnostic case. That guest gets
+an emulated e1000e on a private QEMU user network with `restrict=on`, no
+port forwarding, no IPv6 and no physical interface. Lupercal uses two
+emulated sockets and two virtual NUMA nodes. No direct kernel or initrd
+injection is used.
 A QEMU firmware flag enables a fixed health check and automatic shutdown
 in the temporary overlay. It accepts no commands. Logs stay private.
+The check opens serial output after the getty has initialized. It verifies
+the login service and the [settings workflow](SETTINGS.md) on each boot.
 The VM-only entry also tests a rejected and accepted private PTY login
 with a disposable non-root account, provisions a RAM-backed encrypted
 workspace, checks the broker and Forge, then locks, reopens and locks it.
@@ -96,7 +104,7 @@ copying and filesystem behavior.
 
 Each selected profile has a `homestead.img`, a signed `manifest.json` and
 its verification key. The Apple output also contains the versioned
-`apple-t2-compat-1.0.0.tar` with the kernel, protected hardware partition
+`apple-t2-compat-1.1.0.tar` with the kernel, protected hardware partition
 and matching signed metadata. The top level holds `SHA256SUMS`, `media.json`,
 `media.pub` and `media.sig`. Keep all outputs local. The root contains the
 owner's existing authentication configuration. Never commit or publish it.
@@ -127,7 +135,9 @@ owner's existing authentication configuration. Never commit or publish it.
    intact. The EFI hardware choice is separate from Core's signed component
    profile. With no eligible signed driver package Core selects `safe`.
 5. Network startup is disabled and a one-shot nftables policy allows
-   loopback only. Native boots keep the existing VM-only vault gate.
+   loopback only. Only the MacBook edition has the explicit administrator
+   link tool described below. The offline VM and recovery keep their
+   network masks. Native boots keep the existing VM-only vault gate.
    The broker denies tasks while the workspace is locked. Booting never
    provisions a vault, creates a grant or installs a compiler or provider.
 
@@ -147,14 +157,15 @@ release keys. No release secret is loaded or rotated.
 | Profile | Drivers and scope |
 | --- | --- |
 | [Generic](../efi/generic.config) | Linux 6.12.27, x86-64 Intel and AMD, SMP, x2APIC, NUMA, ACPI, P-state and idle support, microcode loader, MCE, EDAC, APEI, IOMMUs, PCIe hotplug and AER. Includes AHCI, NVMe, xHCI, USB storage, UAS, HID, USB4 and Thunderbolt. SimpleDRM and EFI framebuffer provide a console. Common Intel, Realtek, Broadcom and USB Ethernet modules load through normal Linux modaliases. |
-| [apple-t2-compat 1.0.0](../efi/apple-t2-compat/kernel.config) | Separate kernel release and modules with staging apple-bce, HID Apple, bcm5974, applesmc, gmux, amdgpu, i915, Broadcom PCIe Wi-Fi and Bluetooth drivers. Uses the same EFI recipe, root and Core interfaces. Return to generic media to remove the kit. Never mix the two kernels' modules. |
+| [apple-t2-compat 1.1.0](../efi/apple-t2-compat/kernel.config) | Separate kernel release and modules with staging apple-bce, HID Apple, bcm5974, applesmc, gmux, amdgpu, i915, Broadcom PCIe Wi-Fi and Bluetooth drivers. Uses the same EFI recipe, root and Core interfaces. Return to generic media to remove the kit. Never mix the two kernels' modules. |
+| [Lupercal](../efi/lupercal.json) | The same unmodified generic kernel and modules. Its build checks two EPYC 7K62 sockets, capacity for 192 logical CPUs, AMD NUMA, ECC reporting, PCIe, IOMMU and NVMe prerequisites. The two NVIDIA models are inventory targets only. |
 
 Generic support includes the Linux microcode loader. No CPU update payload
 or motherboard firmware update is supplied. Linux USB4 selects its upstream
 Apple EFI property parser on x86. Generic boot requires no T2 patch or
-vendor firmware. The same PCI and NUMA discovery can enumerate multiple
-EPYC sockets and discrete PCIe GPUs. Lupercal topology, NVIDIA drivers,
-acceleration, NUMA locality and ECC behavior remain untested.
+vendor firmware. The virtual Lupercal check verifies guest socket and node counts.
+It cannot establish physical topology, memory locality, ECC reporting,
+PCIe placement or GPU operation. There is no NVIDIA driver or CUDA stack.
 
 The [twelve patch digests](../efi/apple-t2-compat/patches.sha256) select
 the [t2linux 6.12 series](https://github.com/t2linux/linux-t2-patches/tree/7a48a744e190400606a032d4d2b8704ee908fb2c).
@@ -174,6 +185,76 @@ The Buildroot hashes for both notices and WHENCE were checked during review.
 No macOS or Apple radio files are included. Wi-Fi and Bluetooth may be
 unavailable. Consult [t2linux's radio guide](https://wiki.t2linux.org/guides/wifi-bluetooth/)
 and obtain separate owner approval and a license review before any extraction.
+
+
+## MacBook kit operation
+
+The [40-feature build check](../efi/apple-t2-compat/hardware.json) covers
+the cached kernel and its modules. The [separate Buildroot output](../efi/apple-t2-compat/services.sh)
+uses the pinned external Core toolchain. Only six executables, their seven
+additional libraries, configuration, license notices and signed wireless
+regulatory data are taken from it. The build removes build-directory
+library paths. The [five source hashes](../efi/apple-t2-compat/services.sha256)
+match Buildroot 2025.02.20. The signed per-image manifest also lists file
+digests and libraries reused from Core. Check the kit with the signed
+media receipt before use. The executable bind mount is read-only, nosuid
+and nodev. Kernel modules and firmware stay on the verified noexec mount.
+
+| Area | Included | Still requires the physical machine |
+| --- | --- | --- |
+| Input and buses | BCE virtual USB, HID Apple, bcm5974, external USB HID, xHCI, USB4, Thunderbolt and NVMe | Keyboard, trackpad gestures, ports, controller authorization and internal storage visibility |
+| Display | SimpleDRM, EFI framebuffer, amdgpu Navi 14, i915, gmux and ACPI backlight | Panel, brightness, GPU switching, external display and firmware-dependent iGPU exposure |
+| Power | ACPI AC and battery, P-state, fan and thermal support, applesmc and coretemp | Charging, sensor plausibility and automatic fan response. No fan writes or suspend testing |
+| Network | systemd-networkd, [wpa_supplicant](https://w1.fi/wpa_supplicant/) 2.12 with nl80211 and WPA3, Broadcom drivers and regulatory.db 2026.09.03 | The Mac radio needs separately approved firmware. No wireless association or physical Ethernet test |
+| Bluetooth | [BlueZ](https://www.bluez.org/) 5.79, USB and BCM4377 HCI modules | Firmware where required, controller initialization, pairing and peripheral profiles. The cached kernel lacks UHID and HIDP |
+| Audio | BCE audio, HDA and [ALSA](https://www.alsa-project.org/wiki/Main_Page) 1.2.13 mixer and PCM tools | Speaker routing and safety, microphone gain and recording. No physical audio playback, DSP or USB audio claim |
+
+Consult the [T2 radio guidance](https://wiki.t2linux.org/guides/wifi-bluetooth/)
+before a wireless trial. The Apple edition sets the documented
+`brcmfmac.feature_disable=0x82000` workaround in modprobe configuration
+for firmware authentication offload with recent supplicants. No Apple
+firmware is read or redistributed. Missing devices leave the optional
+services stopped. Camera, Touch Bar and Touch ID remain unqualified.
+
+**Owner-controlled sessions.** Keep the default offline for first boot.
+Only after a separate authorization for physical network testing, inspect
+`ip link` and choose the intended interface. An authenticated administrator
+may run the following on a normal MacBook boot. Replace `$IFACE` with the
+verified interface name. One device is supported per session.
+
+```sh
+kit=/opt/homestead-mac
+"$kit/bin/homestead-link" up "$IFACE"
+networkctl status "$IFACE"
+"$kit/bin/homestead-link" down
+```
+
+Up allows DHCP and outbound IPv4 TCP, UDP and ICMP with replies on that
+interface. Input and forwarding keep default drop policies. Down restores
+the offline table, stops the backend and removes the address. Restarting
+also discards the session. For Wi-Fi the owner must first supply an
+approved mode-0600 supplicant configuration in a root-only directory
+`/run/homestead-link/$IFACE.conf`. Never put it in the image or settings
+profile. Keep keys and network names out of diagnostic logs. The Bluetooth
+unit is manual, requires an HCI device and uses the system D-Bus. Examples
+for separate approved, read-only enumeration follow.
+
+```sh
+systemctl start homestead-bluetooth.service
+LD_LIBRARY_PATH="$kit/lib" "$kit/bin/bluetoothctl" list
+systemctl stop homestead-bluetooth.service
+LD_LIBRARY_PATH="$kit/lib" ALSA_CONFIG_DIR="$kit/alsa" "$kit/bin/aplay" -l
+LD_LIBRARY_PATH="$kit/lib" ALSA_CONFIG_DIR="$kit/alsa" "$kit/bin/aplay" -C -l
+```
+
+**Later service interfaces.** libinput can consume udev input devices and
+evdev, Mesa can use DRM render nodes, UPower can consume power_supply and
+the system bus, and PipeWire can use ALSA and BlueZ. UDisks2 must keep
+internal disks and verified media unmounted unless separately authorized.
+CUPS requires an explicit print policy. These services, graphical stacks,
+NetworkManager and language runtimes are absent from the kit. The existing
+networkd backend avoids a second network manager. The settings importer
+stores future desktop choices without applying them.
 
 ## Owner-only physical trial and rollback
 

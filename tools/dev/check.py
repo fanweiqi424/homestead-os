@@ -12,6 +12,8 @@ TESTS = {
     "workflow": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_workflow.py", "-v"),
     "boot": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_verified_boot.py", "-v"),
     "efi": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_efi.py", "-v"),
+    "editions": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_editions.py", "-v"),
+    "settings": ("-m", "unittest", "discover", "-s", "tests", "-p", "test_settings.py", "-v"),
     "reference": ("reference/test_hardware-v1.py", "-v"),
 }
 

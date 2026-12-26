@@ -1,0 +1,26 @@
+#!/bin/sh
+# Run in the signed initrd after verifying the kit. All destinations are RAM.
+set -eu
+base=/newroot/opt/homestead-mac
+units=/newroot/etc/systemd/system
+mkdir -p "$base" /newroot/etc/dbus-1/system.d
+mount -o bind /run/kit/services "$base"
+mount -o remount,bind,ro,nosuid,nodev,exec /run/kit/services "$base"
+cp "$base"/homestead-*.service "$units/"
+cp "$base/bluetooth.conf" /newroot/etc/dbus-1/system.d/
+for file in /run/kit/lib/firmware/regulatory.db*; do
+    dest=/newroot/usr/lib/firmware/${file##*/}
+    : >"$dest"
+    mount -o bind "$file" "$dest"
+done
+# Keep networkd and its socket dormant until an authenticated administrator
+# explicitly creates the link. The stock VM and recovery masks still win.
+for unit in systemd-networkd.service systemd-networkd.socket; do
+    mkdir -p "$units/$unit.d"
+    echo '[Unit]
+ConditionPathExists=/run/homestead-link/interface' >"$units/$unit.d/edition.conf"
+done
+: >/newroot/etc/systemd/network/eth0.network
+# t2linux workaround for Broadcom firmware auth offload with wpa_supplicant >=2.11.
+mkdir -p /newroot/etc/modprobe.d
+echo 'options brcmfmac feature_disable=0x82000' >/newroot/etc/modprobe.d/t2.conf
