@@ -143,9 +143,9 @@ def validate(output, profile, bus, mode, fault, legacy=False):
     return dict(zip(("multi_user_us", "idle_used_kib", "running_services"), map(int, samples[0])))
 
 
-def boot(args, run, profile, bus, mode, fault, offset=None):
+def boot(args, run, profile, bus, mode, fault, offset=None, suffix=""):
     image = (args.directory / profile / "homestead.img").absolute()
-    label = "-".join((profile, bus, mode, fault or "intact"))
+    label = "-".join((profile, bus, mode, fault or "intact")) + suffix
     started = time.monotonic()
     with tempfile.TemporaryDirectory(dir=run) as scratch:
         folder = Path(scratch).absolute()
@@ -192,6 +192,26 @@ def cases():
     yield "usb", "recovery", None
 
 
+def trials(repeated):
+    for bus, mode, fault in cases():
+        yield bus, mode, fault, ""
+    if repeated:
+        for index in (2, 3):
+            yield "usb", "normal", None, f"-{index}"
+
+
+def check_budget(results, names):
+    failed = []
+    for name in names:
+        samples = [r["multi_user_us"] for r in results if r["profile"] == name
+                   and r["bus"] == "usb" and r["mode"] == "normal" and not r["fault"]]
+        print(name, "Linux to multi-user (us)", samples)
+        if len(samples) != 3 or not all(0 < t < 1_000_000 for t in samples):
+            failed.append(name)
+    if failed:
+        raise ValueError("Sub-second boot gate missed for " + ", ".join(failed))
+
+
 def recheck(path, pin, media, anchor):
     raw = plain(path, 128 * 1024)
     if hashlib.sha256(raw).hexdigest() != pin:
@@ -199,16 +219,17 @@ def recheck(path, pin, media, anchor):
     report = json.loads(raw)
     images = {n:p["images"]["homestead.img"] for n,p in media["profiles"].items()}
     legacy = report["schema"] == "homestead-efi-acceptance-v1"
-    if (report["schema"] not in ("homestead-efi-acceptance-v1", "homestead-efi-acceptance-v2")
+    repeated = report["schema"] == "homestead-efi-acceptance-v3"
+    if (not (legacy or repeated or report["schema"] == "homestead-efi-acceptance-v2")
             or report["anchor"] != anchor
             or report["images"] != images):
         raise ValueError("EFI report mismatch")
-    expected = [(name, *case) for name in sorted(images, reverse=True) for case in cases()]
+    expected = [(name, *case) for name in sorted(images, reverse=True) for case in trials(repeated)]
     if len(expected) != len(report["checks"]):
         raise ValueError("EFI report incomplete")
-    for case, row in zip(expected, report["checks"]):
-        name, bus, mode, fault = case
-        label = "-".join((name, bus, mode, fault or "intact"))
+    for (name, bus, mode, fault, suffix), row in zip(expected, report["checks"]):
+        case = (name, bus, mode, fault)
+        label = "-".join((name, bus, mode, fault or "intact")) + suffix
         output = plain(path.parent / (label + ".log"), 4 * 1024 * 1024)
         metrics = validate(output, *case, legacy=legacy)
         if (case != tuple(row[k] for k in ("profile", "bus", "mode", "fault"))
@@ -216,10 +237,12 @@ def recheck(path, pin, media, anchor):
                 or hashlib.sha256(output).hexdigest() != row["console_sha256"]
                 or any(row[k] != v for k, v in metrics.items())):
             raise ValueError("Invalid EFI evidence for " + label)
+    if repeated:
+        check_budget(report["checks"], images)
 
 
 def test(args, media):
-    from efi import ARTIFACTS, gpt
+    from efi import ARTIFACTS, gpt, root_bytes
     if ARTIFACTS.is_symlink() or any("," in str(p) for p in (ARTIFACTS, args.directory, args.firmware)):
         raise ValueError("Use local paths safe for QEMU options")
     run = ARTIFACTS / f"uefi-{time.time_ns()}"
@@ -232,10 +255,10 @@ def test(args, media):
         base = args.directory / name
         manifest = json.loads((base / "manifest.json").read_bytes())
         with (base / "homestead.img").open("rb") as stream:
-            parts = gpt(stream, manifest["gpt"])
+            parts = gpt(stream, manifest["gpt"], root_bytes(manifest))
         offsets = {**profile["offsets"], **{key:parts[key][0] for key in ("DATA", "HASH", "KIT")}}
-        for bus, mode, fault in cases():
-            results.append(boot(args, run, name, bus, mode, fault, offsets.get(fault)))
+        for bus, mode, fault, suffix in trials(True):
+            results.append(boot(args, run, name, bus, mode, fault, offsets.get(fault), suffix))
         with (base / "homestead.img").open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != profile["images"]["homestead.img"]:
                 raise ValueError("Media changed across acceptance")
@@ -243,10 +266,14 @@ def test(args, media):
     sizes = {}
     for name, profile in media["profiles"].items():
         st = (args.directory / name / "homestead.img").stat()
-        sizes[name] = dict(profile["sizes"], logical_bytes=st.st_size, allocated_bytes=st.st_blocks * 512)
-    evidence = dict(schema="homestead-efi-acceptance-v2", anchor=args.anchor, firmware=firmware, sizes=sizes,
+        exported = sum((args.directory / name / f).stat().st_size for f in profile["images"])
+        sizes[name] = dict(profile["sizes"], logical_bytes=st.st_size, allocated_bytes=st.st_blocks * 512,
+                           export_bytes=exported)
+        print(name, "disk bytes", st.st_size, "edition bytes", exported)
+    evidence = dict(schema="homestead-efi-acceptance-v3", anchor=args.anchor, firmware=firmware, sizes=sizes,
                     accel=args.accel, qemu=version, images={name:profile["images"]["homestead.img"]
                     for name, profile in media["profiles"].items()}, checks=results)
     data = canonical(evidence)
     (run / "evidence.json").write_bytes(data)
     print("Evidence SHA256", hashlib.sha256(data).hexdigest())
+    recheck(run / "evidence.json", hashlib.sha256(data).hexdigest(), media, args.anchor)

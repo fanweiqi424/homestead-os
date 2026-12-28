@@ -32,10 +32,23 @@ case "$boot" in
     *) halt profile ;;
 esac
 
+# Prepare the shutdown environment while the boot disk is enumerated.
+mkdir /run/initramfs /run/initramfs/oldroot
+cp -a /bin /lib /lib64 /early/shutdown /run/initramfs/ &
+copy_pid=$!
+stamp() {
+    if [ "$qa" = yes ]; then
+        read -r now unused < /proc/uptime
+        echo "HOMESTEAD_STAGE $1 $now"
+    fi
+}
+stamp probe
 # Probe only block devices with a partition table. No udev database or /dev/sdX order.
 probe() {
     LD_LIBRARY_PATH=/early blkid -p -o value -s "$1" "$2" 2>/dev/null || :
 }
+# Short first probes, then retain the full slow-media retry window.
+fast=10
 attempt=0
 while :; do
     disk= esp= data= hashes= kit=
@@ -59,26 +72,45 @@ while :; do
     done
     if [ -b "$esp" ] && [ -b "$data" ] && [ -b "$hashes" ] && [ -b "$kit" ] &&
        [ -c /dev/mapper/control ]; then break; fi
+    if [ "$fast" -gt 0 ]; then
+        fast=$((fast-1))
+        if sleep 0.05 2>/dev/null; then continue; fi
+        fast=0
+    fi
     attempt=$((attempt+1))
     [ "$attempt" -lt 30 ] || halt devices
     sleep 1
 done
+stamp discovered
 for dev in "$disk" "$esp" "$data" "$hashes" "$kit"; do
-    [ "$(blockdev --getro "$dev")" = 1 ] || blockdev --setro "$dev" || halt writable
-    [ "$(blockdev --getro "$dev")" = 1 ] || halt writable
+    read -r readonly_flag < "/sys/class/block/${dev##*/}/ro"
+    if [ "$readonly_flag" != 1 ]; then
+        blockdev --setro "$dev" || halt writable
+        [ "$(blockdev --getro "$dev")" = 1 ] || halt writable
+    fi
 done
-[ "$(blockdev --getsz "$data")" = SECTOR_COUNT ] || halt size
-[ "$(blockdev --getsz "$hashes")" = HASH_SECTORS ] || halt size
-[ "$(blockdev --getsz "$kit")" = KIT_SECTORS ] || halt size
+read -r sectors < "/sys/class/block/${data##*/}/size"
+[ "$sectors" = PACKED_SECTORS ] || halt size
+read -r sectors < "/sys/class/block/${hashes##*/}/size"
+[ "$sectors" = HASH_SECTORS ] || halt size
+read -r sectors < "/sys/class/block/${kit##*/}/size"
+[ "$sectors" = KIT_SECTORS ] || halt size
 # Discover the mapping by name, independent of other device-mapper users.
 map() {
     name=$1
     shift
-    dmsetup --noudevsync --readonly create "$name" --table "$*" || halt mapper
+    echo "$*" | dmsetup --noudevsync --readonly create "$name" || halt mapper
     for item in /sys/block/dm-*; do
-        [ "$(cat "$item/dm/name")" = "$name" ] || continue
-        [ "$(cat "$item/ro")" = 1 ] || halt writable
+        read -r label < "$item/dm/name"
+        [ "$label" = "$name" ] || continue
+        read -r ro < "$item/ro"
+        [ "$ro" = 1 ] || halt writable
         mapped=/dev/${item##*/}
+        if [ "$name" = hs-packed ]; then
+            read -r length < "$item/size"
+            [ "$length" = SECTOR_COUNT ] || halt size
+            return
+        fi
         if ! dd if="$mapped" of=/dev/null bs=4096 count=1 2>/dev/null; then
             dmsetup status "$name" | grep -q 'verity C' && halt corrupt
             halt io
@@ -87,7 +119,9 @@ map() {
     done
     halt mapper
 }
-map hs-verified 0 SECTOR_COUNT verity 1 "$data" "$hashes" 4096 4096 BLOCK_COUNT 0 sha256 ROOT_DIGEST SALT_DIGEST
+# The signed initramfs supplies the complete table. Never mount below verity.
+map hs-packed "ROOT_TABLE"
+map hs-verified 0 SECTOR_COUNT verity 1 "$mapped" "$hashes" 4096 4096 BLOCK_COUNT 0 sha256 ROOT_DIGEST SALT_DIGEST
 mount -t ext4 -o ro,noload "$mapped" /lower || halt lower
 map hs-kit 0 KIT_DATA_SECTORS verity 1 "$kit" "$kit" 4096 4096 KIT_BLOCKS KIT_BLOCKS sha256 KIT_ROOT KIT_SALT
 mkdir /run/kit
@@ -97,10 +131,11 @@ mount -t tmpfs -o mode=0700,size=1G tmpfs /changes
 mkdir /changes/upper /changes/work
 mount -t overlay overlay -o lowerdir=/lower,upperdir=/changes/upper,workdir=/changes/work /newroot
 # Keep these mounts reachable when systemd pivots back for shutdown.
-mkdir /run/lower /run/changes /run/initramfs /run/initramfs/oldroot
+mkdir /run/lower /run/changes
 mount -o move /lower /run/lower
 mount -o move /changes /run/changes
-cp -a /bin /lib /lib64 /early/shutdown /run/initramfs/
+wait "$copy_pid" || halt shutdown-copy
+stamp overlay
 mkdir -p /newroot/var/lib/homestead
 mount -t tmpfs -o mode=0755,size=256M,nodev,nosuid tmpfs /newroot/var/lib/homestead
 mount -o bind /run/kit/lib/modules /newroot/usr/lib/modules
@@ -134,6 +169,7 @@ if [ "$qa" = yes ]; then
     ln -s ../efi-qa.service "$units/multi-user.target.wants/efi-qa.service"
     echo "HOMESTEAD_EFI mapped HARDWARE_PROFILE ${disk##*/}"
 fi
+stamp handoff
 for fs in proc sys dev run; do
     mount -o move "/$fs" "/newroot/$fs"
 done

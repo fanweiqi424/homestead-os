@@ -121,7 +121,36 @@ def authenticate(root, anchor):
     return media
 
 
-def gpt(stream, pins):
+def root_bytes(manifest):
+    if "packed_core" not in manifest:
+        return 4096 * MIB  # archived generation 6 media
+    layout = manifest["packed_core"]
+    runs = layout["runs_256k"]
+    if (not isinstance(runs, list) or not 1 <= len(runs) <= 1024
+            or any(type(n) is not int or not n for n in runs)
+            or runs[0] < 0 or any(a*b > 0 for a,b in zip(runs, runs[1:]))
+            or sum(map(abs, runs)) != 16384
+            or sum(max(n, 0) for n in runs) * (MIB // 4) != layout["bytes"]
+            or manifest["verity"]["data_blocks"] != 1048576):
+        raise ValueError("Invalid packed Core geometry")
+    return layout["bytes"]
+
+
+def check_expansion(stream, layout):
+    """Hash exactly the bytes the guest exposes to the original verity tree."""
+    digest = hashlib.sha256()
+    zero = bytes(MIB // 4)
+    for n in layout["runs_256k"]:
+        for _ in range(abs(n)):
+            data = stream.read(len(zero)) if n > 0 else zero
+            if len(data) != len(zero):
+                raise ValueError("Truncated packed Core")
+            digest.update(data)
+    if digest.hexdigest() != layout["original_sha256"]:
+        raise ValueError("Packed Core reconstruction mismatch")
+
+
+def gpt(stream, pins, data_bytes=4096 * MIB):
     """Cross-check both GPT copies and return byte ranges from the signed GUIDs."""
     length = stream.seek(0, os.SEEK_END)
     last = length // 512 - 1
@@ -163,7 +192,7 @@ def gpt(stream, pins):
     stream.seek(table["ESP"][0])
     fat = stream.read(512)
     if (any(entries[512:]) or table["ESP"] != (MIB, 64 * MIB) or fat[82:90] != b"FAT32   "
-            or fat[510:] != b"\x55\xaa" or table["DATA"][1] != 4096 * MIB):
+            or fat[510:] != b"\x55\xaa" or table["DATA"][1] != data_bytes):
         raise ValueError("Wrong ESP or root layout")
     return table
 
@@ -171,7 +200,10 @@ def gpt(stream, pins):
 def inspect_disk(path, manifest):
     total = hashlib.sha256()
     with path.open("rb") as stream:
-        table = gpt(stream, manifest["gpt"])
+        table = gpt(stream, manifest["gpt"], root_bytes(manifest))
+        if "packed_core" in manifest:
+            stream.seek(table["DATA"][0])
+            check_expansion(stream, manifest["packed_core"])
         stream.seek(table["ESP"][0] + 67)
         if stream.read(4)[::-1].hex().upper() != manifest["fat"]:
             raise ValueError("Wrong boot filesystem ID")
@@ -220,6 +252,10 @@ def verify(root, anchor, current=False, selection=None):
                 or manifest["core_generation"] != GENERATION
                 or manifest["core_manifest_sha256"] != media["core_manifest"]):
             raise ValueError("Mixed or stale EFI manifest")
+        if current and "packed_core" not in manifest:
+            raise ValueError("Missing packed Core")
+        if "packed_core" in manifest and sum((directory / f).stat().st_size for f in expected) >= 1_000_000_000:
+            raise ValueError("Edition export must be below 1 GB")
         for filename in expected:
             path = directory / filename
             if path.is_symlink() or not path.is_file():
@@ -235,7 +271,7 @@ def verify(root, anchor, current=False, selection=None):
 
 
 def build(args):
-    selected = {"both":PROFILES[:2], "all":PROFILES}.get(args.profile, (args.profile,))
+    selected = {"both":PROFILES[:2], "machines":PROFILES[1:], "all":PROFILES}.get(args.profile, (args.profile,))
     data = inputs(PROFILES[1] in selected, PROFILES[2] in selected)
     args.profile = "core"
     args.anchor, args.generation = ANCHOR, GENERATION
@@ -269,8 +305,12 @@ def build(args):
         del info["directory"]
         media["profiles"][name] = info
     anchor = sign(root, media)
-    verify(root, anchor, current=True)
-    print(json.dumps({"directory":str(root.relative_to(ROOT)), "anchor":anchor, "profiles":selected}))
+    verified = verify(root, anchor, current=True)
+    print(json.dumps({"directory":str(root.relative_to(ROOT)), "anchor":anchor, "profiles":selected}), flush=True)
+    if args.accept:
+        import efi_vm
+        args.directory, args.anchor = root, anchor
+        efi_vm.test(args, verified)
 
 
 def main():
@@ -279,8 +319,10 @@ def main():
     sub = cli.add_subparsers(dest="action", required=True)
     p = sub.add_parser("build")
     p.add_argument("--docker-context", default="desktop-linux")
-    p.add_argument("--profile", choices=(*PROFILES, "both", "all"), default="both")
+    p.add_argument("--profile", choices=(*PROFILES, "both", "machines", "all"), default="both")
     p.add_argument("--fetch", action="store_true", help="allow small pinned HTTPS downloads on cache miss")
+    p.add_argument("--accept", action="store_true", help="test fresh exports with firmware and enforce the boot budget")
+    build_parser = p
     for action in ("verify", "test"):
         p = sub.add_parser(action)
         if action == "verify":
@@ -289,9 +331,10 @@ def main():
         p.add_argument("directory", type=Path)
         p.add_argument("--profile", choices=PROFILES, help="verify only this signed profile")
         p.add_argument("--anchor", required=True, help="independently recorded build fingerprint")
-    p.add_argument("--firmware", type=Path, default=Path("/opt/local/share/qemu"))
-    p.add_argument("--accel", choices=("hvf", "kvm", "tcg"),
-                   default="hvf" if sys.platform == "darwin" else "kvm")
+    for parser in (build_parser, p):
+        parser.add_argument("--firmware", type=Path, default=Path("/opt/local/share/qemu"))
+        parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"),
+                       default="hvf" if sys.platform == "darwin" else "kvm")
     args = cli.parse_args()
     if args.action == "build":
         build(args)

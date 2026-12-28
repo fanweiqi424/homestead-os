@@ -3,7 +3,7 @@
 export PATH=/bin
 if [ -e /qa ]; then exec >/dev/ttyS0 2>&1; fi
 busybox umount -l /oldroot || echo HOMESTEAD_EFI failed-unmount
-for name in hs-kit hs-verified; do
+for name in hs-kit hs-verified hs-packed; do
     if dmsetup info "$name" >/dev/null 2>&1; then
         dmsetup --noudevsync remove --retry "$name" || echo HOMESTEAD_EFI failed-detach
     fi

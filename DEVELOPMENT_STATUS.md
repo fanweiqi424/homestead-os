@@ -1,17 +1,20 @@
 # Homestead OS development status
 
-Updated 2026-12-26 UTC on `dev/phase6a-efi`. Local commits only.
-Phase 5 is complete on Core input `9b5fcb1b190b`. The generation 6
-verification used disposable guests. Generation 5 media, earlier
-checkpoints, authentication and release trust remain in place.
+## Current result
+
+The [compact EFI candidate](docs/STATUS.md#compact-efi-results) passed
+30/30 functional firmware cases across MacBook T2 and Lupercal. Both
+editions met the 1 GB export limit. **The sub-second performance target
+failed on all six normal USB starts.** The full acceptance command
+therefore returns a nonzero exit. The compact generic build remains
+untested. Physical MacBook and Lupercal validation are pending.
 
 ## Phase 6A — Universal EFI boot and temporary Apple hardware kit
 
-**Software complete.** [Receipts, measurements and commands](docs/STATUS.md)
-cover the EFI gate (24/24 implementation milestones and 15/15 acceptance
-checks) and the four additional objectives. Each of the three editions
-passed 13 firmware boots. No direct kernel injection contributed to the
-EFI result. Physical MacBook and Lupercal qualification are both 0%.
+The [original EFI checkpoint](docs/STATUS.md#phase-6a-final-editions-2026-12-26-utc)
+met its 15 virtual acceptance criteria. Each of the three editions passed
+13 firmware cases with the original layout. Those results predate the
+compact layout and its new performance target.
 
 1. [x] Recheck Phase 5, inspect the Intel Mac read-only and isolate all new outputs.
 2. [x] Separate the [generic profile](efi/generic.config) and
@@ -22,7 +25,7 @@ EFI result. Physical MacBook and Lupercal qualification are both 0%.
 5. [x] Document [image verification, owner-only physical trials and rollback](docs/EFI.md).
 6. [ ] Physical Apple and Lupercal validation remains outside the VM milestone.
 
-### Additional software checks after the EFI checkpoint
+### Original checkpoint scope
 
 All editions share one source tree and Core. The build selects the hardware.
 Automatic cross-device provisioning is out of scope. Each objective below
@@ -196,7 +199,7 @@ Updated: 2026-12-11. Branch: `dev/phase2-build-discovery`.
 
 Completed the bounded Phase 2 prerequisite: a repeatable, pinned, incremental
 build/sync/VM test workflow and the first read-only hardware inventory engine.
-The authoritative backlog is `AGENTS.md`. Detailed evidence is in
+Detailed evidence is in
 [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Milestones

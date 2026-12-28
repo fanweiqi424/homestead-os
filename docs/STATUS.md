@@ -2,6 +2,41 @@
 
 The [active checklist](../DEVELOPMENT_STATUS.md) tracks the ordered milestones.
 
+## Compact EFI results
+
+**The time limit failed.** All 30 functional cases passed, including 14
+intact boots and 16 deliberate corruption tests. The v3 runner still
+returned failure because every normal USB boot exceeded one second.
+
+| Edition | GPT image bytes | Complete export bytes | Linux to multi-user, three runs in ms |
+| --- | ---: | ---: | ---: |
+| MacBook T2 | 271,314,944 | 343,169,423 | 3019.486, 3144.035, 3049.031 |
+| Lupercal | 232,214,528 | 232,219,242 | 2866.912, 3136.863, 2986.604 |
+
+The [runner](../scripts/efi_vm.py) used QEMU 11.1.1, HVF, OVMF, four
+virtual CPUs and 4 GiB RAM. Linux reports the monotonic timestamp for
+entry into `multi-user.target`. Each sample must be under 1,000 ms.
+Firmware, boot menu, idle measurement and shutdown are outside that
+interval. The [size budget](EFI.md#compact-efi-candidate) is strictly
+below 1,000,000,000 bytes per edition, including its separately packaged
+files. Both exports passed it.
+
+The data partition stores 105,906,176 bytes of nonzero chunks. Device
+mapper reconstructs a read-only 4 GiB address space before dm-verity.
+The host streamed the reconstructed root and matched the original
+generation 6 SHA-256 for both editions. The signed export matched the
+current EFI recipe and Core input. During publication review the recorded
+report was checked against all 30 console transcripts, ordered guest
+events, exit statuses and image hashes. The time limit failure reproduced
+from those measurements. No OS rebuild or fresh VM run was involved.
+
+The earlier three-edition result below applies to its original images.
+Only those runs cover the generic edition. Local filenames and public
+verification fingerprints in the historical notes identify the tests.
+Private receipts, boot media, owner configuration and console logs are
+excluded from this repository. See [build and replay](EFI.md) for the
+procedure with your own artifacts.
+
 ## Phase 6A final editions, 2026-12-26 UTC
 
 Local implementation `3af481c`. All 39 firmware boots passed with zero

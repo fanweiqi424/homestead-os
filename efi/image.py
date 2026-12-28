@@ -114,7 +114,44 @@ def hardware(prepare, kernel, profile, work, identity, services):
     return meta
 
 
-def initrd(prepare, work, profile, guids, core, kit):
+def pack_root(root, dest, expected):
+    """Keep the original sector numbers above a read-only linear/zero map."""
+    unit = 256 * 1024
+    zero = bytes(unit)
+    digest = hashlib.sha256()
+    runs = []
+    with root.open("rb") as src, dest.open("xb") as out:
+        while chunk := src.read(unit):
+            if len(chunk) != unit:
+                raise ValueError("Unaligned Core image")
+            digest.update(chunk)
+            used = chunk != zero
+            if used:
+                out.write(chunk)
+            if not runs or (runs[-1] > 0) != used:
+                runs.append(0)
+            runs[-1] += 1 if used else -1
+    if digest.hexdigest() != expected or not runs or runs[0] < 0 or len(runs) > 1024:
+        raise ValueError("Unexpected Core image or excessive fragmentation")
+    return {"runs_256k":runs, "original_sha256":expected, "bytes":dest.stat().st_size}
+
+
+def root_table(layout):
+    logical = packed = 0
+    lines = []
+    for n in layout["runs_256k"]:
+        sectors = abs(n) * 512
+        target = f'linear $data {packed}' if n > 0 else "zero"
+        lines.append(f"{logical} {sectors} {target}")
+        logical += sectors
+        if n > 0:
+            packed += sectors
+    if logical != 8388608 or packed * 512 != layout["bytes"]:
+        raise ValueError("Incorrect generation 6 sector count")
+    return "\n".join(lines)
+
+
+def initrd(prepare, work, profile, guids, core, kit, layout):
     tree = work / "initrd"
     early = tree / "early"
     early.mkdir(parents=True)
@@ -128,7 +165,7 @@ def initrd(prepare, work, profile, guids, core, kit):
     if profile == "apple-t2-compat":
         shutil.copyfile(APPLE / "install", early / "install")
     shutil.copyfile(HERE / "check-settings", early / "check-settings")
-    params = {**guids, "HARDWARE_PROFILE":profile,
+    params = {**guids, "PACKED_SECTORS":layout["bytes"] // 512, "ROOT_TABLE":root_table(layout), "HARDWARE_PROFILE":profile,
               "HASH_SECTORS":(work / "verity.raw").stat().st_size // 512,
               "KIT_SECTORS":(work / "hardware.raw").stat().st_size // 512,
               "KIT_BLOCKS":kit["blocks"], "KIT_DATA_SECTORS":kit["blocks"] * 8,
@@ -218,22 +255,22 @@ def verify_target(prepare, root):
 def assemble(prepare, work, kernel, profile, source, services):
     sha = prepare.sha256
     root = CORE / "images/rootfs.ext2"
-    if (root.is_symlink() or not root.is_file() or sha(root) != source["images"]["rootfs.ext2"]
+    if (root.is_symlink() or not root.is_file()
             or sha(HERE / "verity.raw") != source["images"]["verity.raw"]):
         raise ValueError("Verified Core media changed")
+    layout = pack_root(root, work / "rootfs.ext2", source["images"]["rootfs.ext2"])
     verify_target(prepare, root)
-    (work / "rootfs.ext2").symlink_to(root)
     (work / "verity.raw").symlink_to(HERE / "verity.raw")
     boot = work / "EFI/BOOT"
     boot.mkdir(parents=True)
     shutil.copyfile(kernel / "bzImage", boot / "vmlinuz")
-    identity = uuid.uuid5(uuid.NAMESPACE_URL, "homestead/efi/v1/" + profile +
+    identity = uuid.uuid5(uuid.NAMESPACE_URL, "homestead/efi/packed-v1/" + profile +
                          "/" + source["revision"] + "/" + sha(boot / "vmlinuz"))
     guids = {name + "_GUID":str(uuid.uuid5(identity, name))
              for name in ("DISK", "ESP", "DATA", "HASH", "KIT")}
     volume = identity.hex[:8].upper()
     kit = hardware(prepare, kernel, profile, work, identity, services)
-    ramdisk = initrd(prepare, work, profile, guids, source["verity"], kit["verity"])
+    ramdisk = initrd(prepare, work, profile, guids, source["verity"], kit["verity"], layout)
     (boot / "initramfs.gz").write_bytes(ramdisk)
     masks = "systemd.mask=systemd-networkd.service systemd.mask=systemd-networkd.socket"
     (boot / "grub.cfg").write_text(render("grub.cfg", {
@@ -242,11 +279,13 @@ def assemble(prepare, work, kernel, profile, source, services):
     manifest = dict(schema="homestead-efi-v1", profile=profile, hardware=kit,
                     core_revision=source["revision"], core_generation=source["generation"],
                     core_manifest_sha256=sha(HERE / "boot.json"), verity=source["verity"],
-                    gpt=guids, fat=volume, loader="Buildroot 2025.02.20 GRUB 2.12",
+                    packed_core=layout, gpt=guids, fat=volume, loader="Buildroot 2025.02.20 GRUB 2.12",
                     components={name:sha(base / name) for base, names in
                         ((boot, ("vmlinuz", "initramfs.gz", "grub.cfg")),
                          (work, ("rootfs.ext2", "verity.raw", "hardware.raw"))) for name in names})
     (boot / "manifest.json").write_bytes(canonical(manifest))
+    if (boot / "manifest.json").stat().st_size > 65536:
+        raise ValueError("EFI manifest too large")
     sign_loader(boot, volume)
     offsets, esp_used = partition(work, guids, volume)
     out = work / "export"
@@ -260,7 +299,9 @@ def assemble(prepare, work, kernel, profile, source, services):
             out / ("apple-t2-compat-" + kit["version"] + ".tar"), "-C", work, "hardware.raw",
             "-C", boot, "vmlinuz", "vmlinuz.sig", "manifest.json", "manifest.json.sig", "grub.pub",
             "-C", work / "kit/lib/firmware", "LICENSE.amdgpu", "LICENSE.i915")
-    sizes = {"kernel_bytes":(boot / "vmlinuz").stat().st_size,
+    if sum(p.stat().st_size for p in out.iterdir()) >= 1_000_000_000:
+        raise ValueError("Complete edition export exceeds decimal size budget")
+    sizes = {"packed_root_bytes":layout["bytes"], "kernel_bytes":(boot / "vmlinuz").stat().st_size,
              "initramfs_bytes":(boot / "initramfs.gz").stat().st_size,
              "kit_bytes":(work / "hardware.raw").stat().st_size,
              "esp_bytes":(work / "esp.fat").stat().st_size, "esp_used_bytes":esp_used}

@@ -1,8 +1,40 @@
 # Homestead x86-64 EFI media
 
-Use the [local acceptance record](STATUS.md) for the independent image
-fingerprint and measured results. These are temporary offline boot images.
+See the [compact media results](STATUS.md#compact-efi-results) for the latest measurements.
+These are temporary offline boot images.
 They do not install an OS, enroll keys, configure a model or unlock a workspace.
+
+## Compact EFI candidate
+
+**Functional checks passed. The sub-second target failed.** The compact
+MacBook and Lupercal editions each completed 15 firmware cases. All six
+normal USB starts exceeded the limit. The earlier three-edition acceptance
+used a different layout and a six-second menu. The generic compact edition
+has no recorded firmware result.
+
+After a [local Core build](BUILD.md) and generation 6 verification, the
+following command selects the two hardware editions and tests the exports.
+
+```sh
+python3 -B scripts/efi.py build --profile machines --accept
+```
+
+A timing failure returns a nonzero exit even when every functional case
+succeeds. The runner retains the report before checking the time limit.
+Inspect the failure before using the media. Keep the previous recovery copy.
+The full set of signed edition files must total less than 1,000,000,000 bytes
+per edition, including the standalone Apple package where supplied. This counts
+logical lengths, including the ESP and GPT, independent of sparse allocation.
+Build caches, separate development SDK, logs, global receipts, user volumes
+and runtime RAM are outside this measure.
+
+The default menu timeout is one second. Normal boot asks USB mass
+storage to scan immediately. Recovery and diagnostics retain the kernel's
+standard settling delay for slow USB bridges. The initramfs overlaps shutdown
+file staging with discovery, tries short polls before its slow fallback,
+and emits VM timing markers in seconds since Linux startup for probe,
+discovery, overlay and handoff. The timing gate excludes firmware and GRUB.
+A complete power-on under one second is not demonstrated by this test.
 
 ## Build, verify and retest
 
@@ -85,7 +117,12 @@ root mapping during the first detach attempt is expected only before this
 pivot. The helper must confirm the verity devices have been removed before
 power-off. Each accepted row records a digest of the console transcript.
 
-Each edition runs 13 fresh firmware boots. USB normal, SATA diagnostics
+New v3 reports require 15 fresh firmware boots per edition. Two additional
+intact USB normal boots follow the original 13. All three normal boots must
+reach multi-user in strictly less than 1,000,000 microseconds each. The
+runner writes the evidence and digest before replaying the logs and applying
+the timing gate. Historical v1 and v2 reports keep their original criteria.
+USB normal, SATA diagnostics
 behind a blank disk and NVMe recovery exercise three transports. The VM
 check (`q`) uses NVMe. Eight private USB overlays each flip a byte in
 the manifest, menu, kernel, initramfs, kernel signature, root data, verity
@@ -122,7 +159,12 @@ owner's existing authentication configuration. Never commit or publish it.
    [GRUB 2.12 manual, section 19.2](https://www.gnu.org/software/grub/manual/grub/grub.pdf#page=122).
 3. The [initramfs](../efi/init) locates a single disk by GPT disk GUID and
    its four partition GUIDs. The kernel makes the selected devices read-only.
-   The original 4 GiB Core filesystem and separate hash tree use the
+   The compact data partition stores only nonzero 256 KiB chunks. A signed
+   sector table in the initramfs reconstructs the original disk address space
+   with read-only device-mapper linear and zero segments below verity. No
+   expansion into RAM or writable disk is needed. The host independently
+   hashes the expanded stream against the pinned source digest. The
+   original 4 GiB Core filesystem and separate hash tree use the
    generation 6 verity root and salt. A second
    [dm-verity](https://docs.kernel.org/admin-guide/device-mapper/verity.html)
    mapping protects the hardware partition and its appended hash tree.
@@ -260,7 +302,7 @@ stores future desktop choices without applying them.
 
 **No disk has been flashed.** Use only a separately approved, positively
 identified disposable target with a verified backup. Do not select the
-Mac internal disk, QILIN, Covenant, a recovery device or a disk containing
+Mac internal disk, development drive, Covenant, a recovery device or a disk containing
 needed data. The raw image expects 512-byte logical sectors and a UEFI
 implementation able to discover the fallback path. This workflow never
 resizes a GPT on larger media or writes an ESP on an existing installation.
