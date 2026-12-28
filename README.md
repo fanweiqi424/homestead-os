@@ -1,45 +1,94 @@
 # Homestead OS
 
-Homestead is a Linux engineering operating system. Core uses Rust for hardware
-discovery, component management and recovery, with a bounded C++ SMBIOS parser.
-It targets x86-64 with Buildroot 2025.02.20, Linux 6.12.27 and systemd 256.17.
+**An experimental x86-64 Linux operating system for engineering computation.**
 
-## Development
+Homestead lets a user or an AI assistant request a numerical tool, check its results and roll back the installation. Signed components establish provenance. A broker enforces the user’s permissions. Independent calculations check the answers before a tool is activated.
 
-Start with [project knowledge](docs/knowledge/index.md),
-[development status](DEVELOPMENT_STATUS.md), the [build workflow](docs/BUILD.md)
-and the [test evidence](docs/STATUS.md). This checkout uses a non-root Docker
-builder and disposable offline QEMU images. The commands below cover the
-basic Core checks. Follow the [full workflow](docs/BUILD.md) for the eight
-acceptance suites and verified media. On this workstation append
-`--docker-context desktop-linux` to each builder or VM command.
+[Run the checks](#run-the-checks) · [Architecture](#architecture) · [Measured results](#measured-results) · [Build guide](docs/BUILD.md) · [Security boundaries](#security-boundaries)
+
+> **Development status**
+>
+> The compact EFI images passed **30/30 functional cases** in QEMU. **All six timed boots missed the one-second target.** Physical hardware testing is pending. This is a source release. Boot images and private test records are excluded.
+
+## Architecture
+
+Buildroot 2025.02.20, Linux 6.12.27 and systemd 256.17 provide the base system. The generic x86-64, MacBook T2 and dual-socket Lupercal profiles share one Core. Hardware kits and the engineering SDK are packaged separately.
+
+| Subsystem | Responsibility | Implementation |
+| --- | --- | --- |
+| [EFI boot](docs/EFI.md) | Start from USB, SATA or NVMe. Locate partitions by identity, verify the root and hardware kit, and keep temporary writes in RAM. | [Early boot](efi/init) · [Firmware tests](scripts/efi_vm.py) |
+| [Core](docs/CORE.md) | Discover hardware, resolve signed dependencies, activate a generation atomically and roll it back. | [Inventory](native/package/homestead-hardware/src/main.rs) · [Component interface](schemas/component-v1.json) |
+| [Pilot](docs/PILOT.md) | Route model requests through owner policy. Keep model execution and tool execution in separate unprivileged workers. | [Broker](native/package/homestead-core/src/src/bin/homestead-broker.rs) · [Authority checks](native/package/homestead-core/src/src/authority.rs) |
+| [Forge](docs/FORGE.md) | Build reviewed tools in isolation, test their answers and qualify them for activation. | [Recipes](native/package/homestead-core/src/src/forge/recipe.json) · [Worker](native/package/homestead-core/src/src/forge/worker.rs) |
+| [Storage and recovery](docs/SECURITY.md) | Separate human and Pilot allocations, enforce quotas, encrypt the workspace and restore checkpoints in the offline VM. | [Vault](native/package/homestead-core/src/src/bin/homestead-security/vault.rs) · [Checkpoints](native/package/homestead-core/src/src/bin/homestead-security/checkpoints.rs) |
+
+### How Forge qualifies a dot product
+
+A user can ask Forge which component supplies `math.dot`. On a running Homestead guest, this read-only query requires no compiler or network access.
 
 ```sh
-python3 scripts/homestead.py test
-python3 scripts/homestead.py native-test
-python3 scripts/homestead.py bootstrap
-python3 scripts/homestead.py trust
-python3 scripts/homestead.py build
-python3 scripts/homestead.py smoke
-python3 scripts/homestead.py cycle --timeout 480
-python3 scripts/homestead.py benchmark --runs 3
+printf '%s\n' '{"schema":1,"action":{"op":"discover","query":"math.dot"}}' | homestead-core forge
 ```
 
-The default `core` profile has separate build outputs. The `engineering`
-profile keeps the scientific Python environment and PostgreSQL available
-for compatibility testing. [Optional development media](docs/DEVELOPMENT-TOOLS.md)
-provides native compilers and build tools independently of Core construction.
+1. **Discover.** The catalogue identifies a candidate. Only a reviewed recipe can select source code for a build.
+2. **Authorize.** An approval binds the selected recipe, dependencies and resource limits. A component signature alone grants no authority to Pilot.
+3. **Build and check.** A restricted worker compiles the OpenBLAS routine using a detached SDK. The test harness compares its answers with independently calculated integer sums.
+4. **Activate or roll back.** Core commits a verified generation. A failed qualification leaves the previous selection intact.
 
-- [Hardware inventory and privacy](docs/HARDWARE.md)
-- [Native migration and Python comparison](docs/NATIVE-MIGRATION.md)
-- [Signed components, release trust, services and recovery](docs/CORE.md)
-- [Pilot, resident inference and signed Covenant grants](docs/PILOT.md)
-- [Encrypted storage, security and recovery in the development VM](docs/SECURITY.md)
-- [Forge discovery, verified acquisition and isolated native builds](docs/FORGE.md)
+The adapter accepts two equal-length vectors of 1–256 signed 16-bit integers. Even the worst-case absolute sum is at most 2³⁸. Every product and partial sum fits exactly in binary64, so the test requires exact equality. See the [comparison driver](tests/forge_compare.c) and [host verifier](scripts/forge_compare.py).
 
-## Operating boundaries
+## Measured results
 
-Keep credentials, private signing material, disk images and recovery copies
-outside Git. Configure authentication locally. Pilot ships without a provider
-or grant. Physical machine support, production security and full OS self-hosting
-require separate validation. See the local `AGENTS.md` for the agreed scope.
+### Firmware boot
+
+The test runner starts QEMU with OVMF and a fresh firmware variable store. Firmware discovers `EFI/BOOT/BOOTX64.EFI` on a GPT disk. No direct kernel injection contributes to these results.
+
+| Compact edition | Complete export | Functional cases | Linux to multi-user, three normal USB boots |
+| --- | ---: | ---: | --- |
+| MacBook Pro 2019, Apple T2 | 343.17 MB | 15/15 | 3.019 s · 3.144 s · 3.049 s |
+| Lupercal, dual-socket NUMA profile | 232.22 MB | 15/15 | 2.867 s · 3.137 s · 2.987 s |
+
+Both exports met the 1 GB limit. The [image builder](efi/image.py) stores 105.9 MB of nonzero root data. At boot, device mapper restores the original 4 GiB address space beneath dm-verity without unpacking it into RAM.
+
+The performance test requires **every** normal boot to reach the multi-user target in under one second, excluding firmware and GRUB. The acceptance command returned failure and retained the measurements.
+
+The 30 cases included 14 intact boots and 16 deliberate corruptions. The earlier full-size layout passed 39 firmware cases across generic x86-64, MacBook and Lupercal. The compact generic edition has no recorded boot result. [Test conditions and evidence](docs/STATUS.md#compact-efi-results)
+
+### Numerical validation
+
+Across six VM boots, all **1,536** OpenBLAS prefix results matched the integer reference. With preloaded inputs, the median paired scalar-to-OpenBLAS time ratio was **1.79×** at length 64 and **2.71×** at length 256. The scalar loop won one of the 48 length-64 comparisons.
+
+Those ratios measure the computation alone. In a separate end-to-end test, service overhead consumed 75–83% of grouped request time. [Method, ranges and controls](docs/knowledge/benchmarks.md#openblas-kernel-control-2026-12-23-nzdt)
+
+### System regression
+
+Core generation 6 passed [eight acceptance suites](docs/STATUS.md#phase-5-complete-2026-12-22-utc) on one kernel and root filesystem pair. The installed root occupied **101,126,144 bytes**. Compilers, the full BLAS library and a Python interpreter are absent from the minimal Core profile.
+
+## Run the checks
+
+On a Unix-like host with Python 3.11+ and a POSIX shell, start with the offline checks. Use `cryptography` and `jsonschema` for signature and schema coverage. Review any reported skips.
+
+```sh
+git clone https://github.com/fanweiqi424/homestead-os.git
+cd homestead-os
+python3 -B tools/dev/check.py
+```
+
+The [compact media tests](tests/test_compact_efi.py) reconstruct a synthetic root, reject modified data and exercise the time limit. These checks need no VM, boot image or credentials. Run `python3 -B scripts/homestead.py test` for the broader host suite with native toolchains.
+
+## Reproducing a build
+
+1. Follow the [builder prerequisites](docs/BUILD.md) and verify the [pinned Buildroot archive](build/recipe.json). The workflow uses an existing non-root Linux builder and a populated source cache.
+2. Establish [your own release trust](docs/CORE.md#release-trust) on a fresh builder. Keep existing installations and their signing identities separate.
+3. Build Core and collect the [same-image regression evidence](docs/BUILD.md#exporting-a-validated-installation). The [EFI workflow](docs/EFI.md) additionally requires a matching generation 6 receipt and an independently recorded trust anchor.
+
+The public checkout supports the host checks. Reproducing the recorded EFI build also requires private local inputs. A cold build from an empty cache remains unverified. Fresh signatures change the image hashes.
+
+## Security boundaries
+
+- **Boot trust.** The first EFI executable is unsigned for firmware Secure Boot. Verify the external media receipt before use. GRUB signatures and dm-verity protect subsequent stages relative to that initial trust decision.
+- **Authority.** Pilot ships without a model, configured provider or default grant. The broker checks authorization separately from component integrity.
+- **Physical hardware.** VM tests establish guest behavior. They cannot qualify T2 input, cooling, graphics, wireless operation, physical EPYC topology or ECC. Restricted Apple radio firmware and NVIDIA acceleration are absent.
+- **Distribution.** Keep generated media, authentication data, signing keys and raw QA records private. This repository includes no project-wide licence.
+
+[Development status](DEVELOPMENT_STATUS.md) · [Hardware discovery](docs/HARDWARE.md) · [Settings migration](docs/SETTINGS.md) · [Design decisions](docs/knowledge/decisions.md) · [Known issues](docs/knowledge/issues.md)

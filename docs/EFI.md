@@ -12,8 +12,12 @@ normal USB starts exceeded the limit. The earlier three-edition acceptance
 used a different layout and a six-second menu. The generic compact edition
 has no recorded firmware result.
 
-After a [local Core build](BUILD.md) and generation 6 verification, the
-following command selects the two hardware editions and tests the exports.
+The following command selects the two hardware editions on the prepared
+builder. It requires the [Core build](BUILD.md), its eight reports and
+the generation 6 receipt pinned by [the EFI builder](../scripts/efi.py).
+A new signing identity will produce a different fingerprint. A separate
+build must establish its own independently verified anchor. Never substitute
+an untrusted fingerprint supplied by the media.
 
 ```sh
 python3 -B scripts/efi.py build --profile machines --accept

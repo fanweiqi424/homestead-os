@@ -1,8 +1,8 @@
 # Homestead project knowledge
 
-Read the owner's local `AGENTS.md` and [active checklist](../../DEVELOPMENT_STATUS.md)
-first. Keep verified results in the [evidence log](../STATUS.md). This index
-points to the current sources. An observation in a VM applies only to that VM.
+Start with the [current results](../STATUS.md) and
+[development checklist](../../DEVELOPMENT_STATUS.md). This index links
+the design decisions, tests and source files behind the results.
 
 | Question | Start here |
 | --- | --- |
