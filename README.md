@@ -95,7 +95,7 @@ The public checkout supports the host checks. Reproducing the recorded EFI build
 
 ## Licence
 
-Original Homestead OS code is licensed under the [Apache License, Version 2.0](LICENSE).
-See [NOTICE](NOTICE) and the [third-party inventory](THIRD_PARTY.md) for
-attribution and separate dependency terms. This source licence does not
-cover an entire generated Linux distribution.
+Original Homestead OS code is licensed under the [Apache License, Version 2.0](LICENSE)
+(`Apache-2.0`). [NOTICE](NOTICE) records attribution. The
+[third-party inventory](THIRD_PARTY.md) identifies separate dependency
+terms and the additional obligations that apply to generated distributions.

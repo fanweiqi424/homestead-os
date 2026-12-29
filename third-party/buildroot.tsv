@@ -1,0 +1,293 @@
+recipe	version	declared licence	notice files in package	configurations
+acl	2.3.2	GPL-2.0+ (programs), LGPL-2.1+ (libraries)	doc/COPYING; doc/COPYING.LGPL	baseline core
+alsa-lib	1.2.13	LGPL-2.1+ (library), GPL-2.0+ (aserver)	COPYING; aserver/COPYING	radio
+alsa-utils	1.2.13	GPL-2.0	COPYING	radio
+attr	2.5.2	GPL-2.0+ (programs), LGPL-2.1+ (libraries)	doc/COPYING; doc/COPYING.LGPL	baseline core
+bash	5.2.37	GPL-3.0+	COPYING	baseline
+binutils	2.43.1	GPL-3.0+, GPL-2.0+, LGPL-2.1+	COPYING; COPYING3; COPYING.LIB	baseline
+bluez5_utils	5.79	GPL-2.0+, LGPL-2.1+	COPYING; COPYING.LIB	radio
+btrfs-progs	6.10	GPL-2.0, LGPL-2.1+ (libbtrfsutil)	COPYING; libbtrfsutil/COPYING	baseline
+busybox	1.37.0	GPL-2.0, bzip2-1.0.6	LICENSE; archival/libarchive/bz/LICENSE	baseline core efi radio
+bzip2	1.0.8	bzip2 license	LICENSE	baseline
+ca-certificates	20260816+nmu1	GPL-2.0+ (script), MPL-2.0 (data)	debian/copyright	baseline core
+cifs-utils	7.4	GPL-3.0+	COPYING	baseline
+coreutils	9.5	GPL-3.0+	COPYING	baseline
+cryptsetup	2.8.4	Apache-2.0, CC-BY-SA-4.0, GPL-2.0+ (programs), LGPL-2.1+ (library)	COPYING; docs/licenses/COPYING.Apache-2.0; docs/licenses/COPYING.CC-BY-SA-4.0; docs/licenses/COPYING.GPL-2.0-or-later-WITH-cryptsetup-OpenSSL-exception; docs/licenses/COPYING.LGPL-2.1-or-later-WITH-cryptsetup-OpenSSL-exception	baseline core
+dbus	1.14.10	AFL-2.1 or GPL-2.0+ (library, tools), GPL-2.0+ (tools)	COPYING	baseline core radio
+dmidecode	3.6	GPL-2.0+	LICENSE	baseline core
+dosfstools	4.2	GPL-3.0+	COPYING	baseline
+e2fsprogs	1.47.2	GPL-2.0, MIT-like with advertising clause (libss and libet)	NOTICE; lib/ss/mit-sipb-copyright.h; lib/et/internal.h	baseline core
+ethtool	6.14	GPL-2.0	LICENSE; COPYING	baseline core
+expat	2.10.0	MIT	COPYING	baseline core radio
+findutils	4.10.0	GPL-3.0+	COPYING	baseline
+fio	3.38	GPL-2.0	COPYING; MORAL-LICENSE	baseline
+freeipmi	1.6.18	GPL-3.0+, BSD-like (sunbmc)	COPYING; COPYING.bmc-watchdog; COPYING.ipmiconsole; COPYING.ipmi-dcmi; COPYING.ipmidetect; COPYING.ipmi-fru; COPYING.ipmimonitoring; COPYING.ipmiping; COPYING.ipmipower; COPYING.ipmiseld; COPYING.pstdout; COPYING.sunbmc; COPYING.ZRESEARCH	baseline
+gawk	5.3.1	GPL-3.0+	COPYING	baseline
+gcc-final	13.4.0	GPL-3.0-with-GCC-exception	COPYING.RUNTIME	baseline core
+gdb	15.2	GPL-2.0+, LGPL-2.0+, GPL-3.0+, LGPL-3.0+	COPYING; COPYING.LIB; COPYING3; COPYING3.LIB	baseline
+git	2.48.2	GPL-2.0, LGPL-2.1+	COPYING; LGPL-2.1	baseline
+glibc	2.41-167-gf247c0a2fb5b3e48a771d2d23efc9a45c64e957d	GPL-2.0+ (programs), LGPL-2.1+, BSD-3-Clause, MIT (library)	COPYING; COPYING.LIB; LICENSES	baseline core
+gptfdisk	1.0.10	GPL-2.0+	COPYING	baseline
+grep	3.11	GPL-3.0+	COPYING	baseline
+grub2	2.12	GPL-3.0+	COPYING	efi radio
+gzip	1.13	GPL-3.0+	COPYING	baseline
+hdparm	9.65	BSD-Style	LICENSE.TXT	baseline
+host-acl	2.3.2	GPL-2.0+ (programs), LGPL-2.1+ (libraries)	doc/COPYING; doc/COPYING.LGPL	baseline core
+host-attr	2.5.2	GPL-2.0+ (programs), LGPL-2.1+ (libraries)	doc/COPYING; doc/COPYING.LGPL	baseline core
+host-autoconf	2.72	GPL-3.0+ with exceptions	COPYINGv3; COPYING.EXCEPTION	baseline core efi radio
+host-autoconf-archive	2023.02.20	GPL-3.0+ with exception	COPYING; COPYING.EXCEPTION	baseline core radio
+host-automake	1.16.5	GPL-2.0+	COPYING	baseline core efi radio
+host-binutils	2.43.1	GPL-3.0+, GPL-2.0+, LGPL-2.1+	COPYING; COPYING3; COPYING.LIB	baseline core
+host-bison	3.8.2	GPL-3.0+	COPYING	baseline core efi radio
+host-blake3	1.5.4	Apache-2.0 or Apache-2.0 with exceptions or CC0-1.0	LICENSE_A2; LICENSE_A2LLVM; LICENSE_CC0	baseline core
+host-bzip2	1.0.8	bzip2 license	LICENSE	baseline core
+host-ccache	4.10.2	GPL-3.0+, others	LICENSE.adoc; GPL-3.0.txt	baseline core
+host-dosfstools	4.2	GPL-3.0+	COPYING	efi radio
+host-dtc	1.7.2	GPL-2.0+ or BSD-2-Clause (library)	README.license; GPL; BSD-2-Clause	baseline
+host-e2fsprogs	1.47.2	GPL-2.0, MIT-like with advertising clause (libss and libet)	NOTICE; lib/ss/mit-sipb-copyright.h; lib/et/internal.h	baseline core
+host-elfutils	0.193	GPL-2.0+ or LGPL-3.0+ (library)	COPYING; COPYING-GPLV2; COPYING-LGPLV3	baseline core
+host-expat	2.10.0	MIT	COPYING	baseline core radio
+host-fakedate	in-tree	GPL-2.0+	see Buildroot sources	baseline core efi radio
+host-fakeroot	1.36	GPL-3.0+	COPYING	baseline core
+host-flex	2.6.4	FLEX	COPYING	baseline core efi radio
+host-gawk	5.3.1	GPL-3.0+	COPYING	baseline core efi radio
+host-gcc-final	13.4.0	GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0	COPYING; COPYING3; COPYING.LIB; COPYING3.LIB	baseline core
+host-gcc-initial	13.4.0	GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0	COPYING; COPYING3; COPYING.LIB; COPYING3.LIB	baseline core
+host-genimage	18	GPL-2.0	COPYING	efi radio
+host-gettext-gnu	0.22.4	LGPL-2.1+ (libintl), GPL-3.0+ (the rest)	COPYING; gettext-runtime/intl/COPYING.LIB	baseline
+host-gettext-tiny	0.3.2	MIT, GPL-3.0+ (extra gettext)	LICENSE; extra/COPYING	core efi radio
+host-gmp	6.3.0	LGPL-3.0+ or GPL-2.0+	COPYING.LESSERv3; COPYINGv2	baseline core
+host-gperf	3.1	GPL-3.0+	COPYING	baseline core
+host-grub2	2.12	GPL-3.0+	COPYING	efi radio
+host-hiredis	1.3.0	BSD-3-Clause	COPYING	baseline core
+host-kmod	33	LGPL-2.1+ (library) , GPL-2.0+ (tools)	libkmod/COPYING; COPYING	baseline core
+host-libarchive	3.8.10	BSD-2-Clause, BSD-3-Clause, CC0-1.0, OpenSSL, Apache-2.0	COPYING	baseline core
+host-libcap	2.73	GPL-2.0 or BSD-3-Clause	License	baseline core
+host-libconfuse	3.3	ISC	LICENSE	efi radio
+host-libevent	2.1.13	BSD-3-Clause, OpenBSD	LICENSE	baseline
+host-libffi	3.4.6	MIT	LICENSE	baseline core radio
+host-libglib2	2.82.5	LGPL-2.1+	COPYING	baseline radio
+host-libopenssl	3.5.9	Apache-2.0	LICENSE.txt	baseline core
+host-libtirpc	1.3.6	BSD-3-Clause	COPYING	baseline
+host-libtool	2.4.6	GPL-2.0+ (libtool), LGPL-2.1+ (libltdl)	COPYING; libltdl/COPYING.LIB	baseline core efi radio
+host-libxcrypt	4.4.38	LGPL-2.1+	LICENSING; COPYING.LIB	baseline core
+host-libxml2	2.15.4	MIT	Copyright	baseline
+host-libzlib	1.4	Zlib	LICENSE	baseline core radio
+host-localedef	2.41-167-gf247c0a2fb5b3e48a771d2d23efc9a45c64e957d	GPL-2.0+ (programs), LGPL-2.1+, BSD-3-Clause, MIT (library)	COPYING; COPYING.LIB; LICENSES	baseline
+host-lzip	1.25	GPL-2.0+	COPYING	baseline efi radio
+host-m4	1.4.21	GPL-3.0+	COPYING	baseline core efi radio
+host-makedevs	in-tree	GPL-2.0	see Buildroot sources	baseline core
+host-meson	1.7.0	Apache-2.0	COPYING	baseline core radio
+host-mkpasswd	in-tree	GPL-2.0+	see Buildroot sources	baseline core
+host-mpc	1.3.1	LGPL-3.0+	COPYING.LESSER	baseline core
+host-mpfr	4.1.1	LGPL-3.0+	COPYING.LESSER	baseline core
+host-mtools	4.0.48	GPL-3.0+	COPYING	efi radio
+host-ncurses	6.4-20230603	MIT with advertising clause	COPYING	baseline radio
+host-nfs-utils	2.8.7	GPL-2.0+	COPYING	baseline
+host-ninja	1.11.1.g95dee.kitware.jobserver-1	Apache-2.0	COPYING	baseline core radio
+host-patchelf	0.13	GPL-3.0+	COPYING	baseline core efi radio
+host-pcre2	10.49	BSD-3-Clause	LICENCE.md	baseline radio
+host-pixman	0.44.2	MIT	COPYING	baseline
+host-pkgconf	2.3.0	pkgconf license	COPYING	baseline core efi radio
+host-python-beniget	0.4.2.post1	BSD-3-Clause	LICENSE	baseline
+host-python-calver	2022.6.26	Apache-2.0	LICENSE	baseline
+host-python-cffi	1.17.1	MIT	LICENSE	baseline
+host-python-cython	3.1.2	Apache-2.0	COPYING.txt; LICENSE.txt	baseline
+host-python-distlib	0.3.9	PSF-2.0	LICENSE.txt	baseline
+host-python-expandvars	0.12.0	MIT	LICENSE	baseline
+host-python-flit-core	3.11.0	BSD-3-Clause	LICENSE	baseline core radio
+host-python-gast	0.6.0	BSD-3-Clause	LICENSE	baseline
+host-python-hatch-fancy-pypi-readme	24.1.0	MIT	LICENSE.txt	baseline
+host-python-hatch-vcs	0.4.0	MIT	LICENSE.txt	baseline
+host-python-hatchling	1.27.0	MIT	LICENSE.txt	baseline
+host-python-installer	0.7.0	MIT	LICENSE	baseline core radio
+host-python-jinja2	3.1.6	BSD-3-Clause	LICENSE.txt	baseline core
+host-python-markupsafe	3.0.2	BSD-3-Clause	LICENSE.txt	baseline core
+host-python-maturin	1.8.3	Apache-2.0 or MIT	license-apache; license-mit	baseline
+host-python-numpy	1.25.0	BSD-3-Clause, MIT, Zlib	LICENSE.txt; numpy/core/src/multiarray/dragon4.c; numpy/core/include/numpy/libdivide/LICENSE.txt; numpy/linalg/lapack_lite/LICENSE.txt; tools/npy_tempita/license.txt	baseline
+host-python-packaging	24.2	Apache-2.0 or BSD-2-Clause	LICENSE; LICENSE.APACHE; LICENSE.BSD	baseline core radio
+host-python-pathspec	0.12.1	MPL-2.0	LICENSE	baseline
+host-python-pdm-backend	2.4.3	MIT	LICENSE	baseline
+host-python-pkgconfig	1.5.5	MIT	LICENSE	baseline
+host-python-pluggy	1.5.0	MIT	LICENSE	baseline
+host-python-ply	3.11	BSD-3-Clause	README.md	baseline
+host-python-poetry-core	2.0.1	MIT	LICENSE	baseline
+host-python-pycparser	2.22	BSD-3-Clause	LICENSE	baseline
+host-python-pypa-build	1.2.2	MIT	LICENSE	baseline core radio
+host-python-pyproject-hooks	1.2.0	MIT	LICENSE	baseline core radio
+host-python-pythran	0.17.0	BSD-3-Clause	LICENSE; docs/LICENSE.rst	baseline
+host-python-semantic-version	2.10.0	BSD-2-Clause	LICENSE	baseline
+host-python-setuptools	80.9.0	MIT	LICENSE	baseline core radio
+host-python-setuptools-rust	1.10.2	MIT	LICENSE	baseline
+host-python-setuptools-scm	8.1.0	MIT	LICENSE	baseline
+host-python-tomli	2.2.1	MIT	LICENSE	baseline
+host-python-trove-classifiers	2025.9.11.17	Apache-2.0	LICENSE	baseline
+host-python-typing-extensions	4.12.2	Python-2.0	LICENSE	baseline
+host-python-wheel	0.45.1	MIT	LICENSE.txt	baseline core radio
+host-python3	3.12.16	Python-2.0, others	LICENSE	baseline core radio
+host-qemu	9.2.0	GPL-2.0, LGPL-2.1, MIT, BSD-3-Clause, BSD-2-Clause, Others/BSD-1c	COPYING; COPYING.LIB	baseline
+host-rust-bin	1.82.0	Apache-2.0 or MIT	LICENSE-APACHE; LICENSE-MIT	baseline core
+host-slirp	4.8.0	BSD-3-Clause	COPYRIGHT	baseline
+host-sqlite	3.50.4	blessing	tea/license.terms	baseline
+host-systemd	256.17	LGPL-2.1+, GPL-2.0+ (udev), Public Domain (few source files, see LICENSES/README.md), BSD-2-Clause (eBPF instruction mini library), BSD-3-Clause (tools/chromiumos), CC0-1.0 (few source files, see LICENSES/README.md), GPL-2.0 with Linux-syscall-note (linux kernel headers), MIT-0 (few source files, see LICENSES/README.md), MIT (few source files, see LICENSES/README.md), OFL-1.1 (Heebo fonts)	LICENSE.GPL2; LICENSE.LGPL2.1; LICENSES/BSD-2-Clause.txt; LICENSES/BSD-3-Clause.txt; LICENSES/CC0-1.0.txt; LICENSES/LGPL-2.0-or-later.txt; LICENSES/Linux-syscall-note.txt; LICENSES/lookup3-public-domain.txt; LICENSES/MIT-0.txt; LICENSES/MIT.txt; LICENSES/murmurhash2-public-domain.txt; LICENSES/OFL-1.1.txt; LICENSES/README.md	baseline core
+host-tzdata	2026e	Public domain	LICENSE	baseline core
+host-util-linux	2.40.4	GPL-2.0+, BSD-4-Clause, LGPL-2.1+ (libblkid, libfdisk, libmount), BSD-3-Clause (libuuid), BSD-2-Clause (xxhash), ISC (rfkill), MIT (hardlink, flock)	README.licensing; Documentation/licenses/COPYING.BSD-3-Clause; Documentation/licenses/COPYING.BSD-4-Clause-UC; Documentation/licenses/COPYING.GPL-2.0-or-later; Documentation/licenses/COPYING.ISC; Documentation/licenses/COPYING.LGPL-2.1-or-later; Documentation/licenses/COPYING.MIT	baseline core radio
+host-xxhash	0.8.3	BSD-2-Clause (library), GPL-2.0+ (xxhsum)	LICENSE; cli/COPYING	baseline core
+host-xz	5.6.4	0BSD, GPL-2.0+, GPL-3.0+, LGPL-2.1+, FSFUL, FSFULLR, Public Domain	COPYING; COPYING.0BSD; COPYING.GPLv2; COPYING.GPLv3; COPYING.LGPLv2.1	baseline core
+host-zic	2026b	Public domain	LICENSE	baseline core
+host-zstd	1.5.7	BSD-3-Clause or GPL-2.0	LICENSE; COPYING	baseline core
+htop	3.3.0	GPL-2.0+	COPYING	baseline
+hwdata	0.412	GPL-2.0+, BSD-3-Clause, XFree86 1.0	COPYING; LICENSE	baseline
+hwloc	2.11.2	BSD-3-Clause	COPYING	baseline core
+ifupdown-scripts	in-tree	GPL-2.0-or-later	see Buildroot sources	efi radio
+inih	58	BSD-3-Clause	LICENSE.txt	baseline
+initscripts	in-tree	GPL-2.0-or-later	see Buildroot sources	efi radio
+iperf3	3.22	BSD-3-Clause, BSD-2-Clause, MIT	LICENSE	baseline
+ipmitool	IPMITOOL_1_8_19	BSD-3-Clause	COPYING	baseline
+iproute2	6.14.0	GPL-2.0+	COPYING	baseline core
+iputils	20250605	GPL-2.0+, BSD-3-Clause	LICENSE; Documentation/LICENSE.BSD3; Documentation/LICENSE.GPL2	baseline core
+jq	1.7.1	MIT (code), ICU (decNumber), CC-BY-3.0 (documentation)	COPYING	baseline
+json-c	0.18	MIT	COPYING	baseline core
+kbd	2.6.4	GPL-2.0+	COPYING; CREDITS	baseline core
+kmod	33	LGPL-2.1+ (library) , GPL-2.0+ (tools)	libkmod/COPYING; COPYING	baseline core
+lapack	3.10.1	BSD-3-Clause	LICENSE	baseline
+less	661	GPL-3.0+	COPYING	baseline
+libaio	0.3.113	LGPL-2.1+	COPYING	baseline
+libargon2	20190702	CC0-1.0 or Apache-2.0	LICENSE	baseline core
+libcap	2.73	GPL-2.0 or BSD-3-Clause	License	baseline core
+libcurl	8.23.0	curl	COPYING	baseline core
+libevent	2.1.13	BSD-3-Clause, OpenBSD	LICENSE	baseline
+libffi	3.4.6	MIT	LICENSE	baseline radio
+libglib2	2.82.5	LGPL-2.1+	COPYING	radio
+libmnl	1.0.5	LGPL-2.1+	COPYING	baseline core
+libnftnl	1.2.7	GPL-2.0+	COPYING	baseline core
+libnl	3.11.0	LGPL-2.1+	COPYING	baseline radio
+libopenssl	3.5.9	Apache-2.0	LICENSE.txt	baseline core radio
+libpcap	1.10.7	BSD-3-Clause	LICENSE	baseline
+libseccomp	2.6.1	LGPL-2.1	LICENSE	baseline core
+libtalloc	2.4.2	LGPL-3.0+	talloc.h	baseline
+libtirpc	1.3.6	BSD-3-Clause	COPYING	baseline
+liburcu	0.14.0	LGPL-2.1+ (library), MIT-like (few source files listed in LICENSE), GPL-2.0+ (test), GPL-3.0 (few *.m4 files)	lgpl-2.1.txt; lgpl-relicensing.txt; gpl-2.0.txt; LICENSE	baseline
+libusb	1.0.30	LGPL-2.1+	COPYING	baseline core
+libxcrypt	4.4.38	LGPL-2.1+	LICENSING; COPYING.LIB	baseline core
+libyaml	0.2.5	MIT	License	baseline
+libzlib	1.4	Zlib	LICENSE	baseline core radio
+linux	6.12.27	GPL-2.0	COPYING; LICENSES/preferred/GPL-2.0; LICENSES/exceptions/Linux-syscall-note	baseline core
+linux-headers	6.12.27	GPL-2.0	COPYING; LICENSES/preferred/GPL-2.0; LICENSES/exceptions/Linux-syscall-note	baseline core
+lm-sensors	3-6-0	LGPL-2.1+ (libsensors), GPL-2.0+ (programs)	COPYING.LGPL; COPYING	baseline core
+lshw	d76afbaaf40e953243da921844cddff8185324f3	GPL-2.0	COPYING	baseline
+lsof	4.99.4	lsof license	COPYING	baseline
+lvm2	2.03.27	GPL-2.0, LGPL-2.1	COPYING; COPYING.LIB	baseline core
+lzo	2.10	GPL-2.0+	COPYING	baseline
+make	4.4.1	GPL-3.0+	COPYING	baseline
+mdadm	4.3	GPL-2.0+	COPYING	baseline
+memtester	4.5.1	GPL-2.0	COPYING	baseline
+mpdecimal	4.0.0	BSD-2-Clause	COPYRIGHT.txt	baseline
+nano	8.2	GPL-3.0+	COPYING	baseline
+ncurses	6.4-20230603	MIT with advertising clause	COPYING	baseline radio
+nfs-utils	2.8.7	GPL-2.0+	COPYING	baseline
+nftables	1.1.0	GPL-2.0	COPYING	baseline core
+nftables-python	1.1.0	GPL-2.0	COPYING	baseline
+numactl	2.0.19	LGPL-2.1 (libnuma), GPL-2.0 (programs)	LICENSE.GPL2; LICENSE.LGPL2.1	baseline core
+nvme	1.12	GPL-2.0+	LICENSE	baseline core
+openblas	0.3.30	BSD-3-Clause	LICENSE	baseline
+openssh	9.9p2	BSD-3-Clause, BSD-2-Clause, Public Domain	LICENCE	baseline
+parted	3.8	GPL-3.0+	COPYING	baseline
+patch	2.8.1	GPL-3.0+	COPYING	baseline
+pciutils	3.13.0	GPL-2.0+	COPYING	baseline core
+pcre2	10.49	BSD-3-Clause	LICENCE.md	radio
+pkgconf	2.3.0	pkgconf license	COPYING	baseline
+popt	1.19	MIT	COPYING	baseline core
+postgresql	17.11	PostgreSQL	COPYRIGHT	baseline
+powertop	2.15	GPL-2.0	COPYING	baseline
+procps-ng	4.0.5	GPL-2.0+, LGPL-2.0+ (libproc and libps)	COPYING; COPYING.LIB	baseline
+psmisc	23.5	GPL-2.0+	COPYING	baseline
+python-aiodns	3.2.0	MIT	LICENSE	baseline
+python-aiohappyeyeballs	2.6.1	PSF-2.0	LICENSE	baseline
+python-aiohttp	3.12.14	Apache-2.0	LICENSE.txt	baseline
+python-aiosignal	1.3.2	Apache-2.0	LICENSE	baseline
+python-annotated-types	0.7.0	MIT	LICENSE	baseline
+python-anyio	4.8.0	MIT	LICENSE	baseline
+python-argon2-cffi	23.1.0	MIT	LICENSE	baseline
+python-argon2-cffi-bindings	21.2.0	MIT	LICENSE	baseline
+python-attrs	25.1.0	MIT	LICENSE	baseline
+python-brotli	1.2.1	MIT	LICENSE	baseline
+python-certifi	2026.10.23	ISC (Python code), MPL-2.0 (cacert.pem)	LICENSE	baseline
+python-cffi	1.17.1	MIT	LICENSE	baseline
+python-charset-normalizer	3.4.0	MIT	LICENSE	baseline
+python-click	8.1.8	BSD-3-Clause	LICENSE.txt	baseline
+python-cryptography	44.0.1	Apache-2.0 or BSD-3-Clause	LICENSE; LICENSE.APACHE; LICENSE.BSD	baseline
+python-dotenv	1.0.1	BSD-3-Clause	LICENSE	baseline
+python-fastapi	0.116.1	MIT	LICENSE	baseline
+python-filelock	3.17.0	Public Domain	LICENSE	baseline
+python-frozenlist	1.5.0	Apache-2.0	LICENSE	baseline
+python-h11	0.16.0	MIT	LICENSE.txt	baseline
+python-httpcore	1.0.7	BSD-3-Clause	LICENSE.md	baseline
+python-httpx	0.28.1	BSD-3-Clause	LICENSE.md	baseline
+python-idna	3.10	BSD-3-Clause	LICENSE.md	baseline
+python-iniconfig	2.0.0	MIT	LICENSE	baseline
+python-lmdb	1.6.2	OLDAP-2.8	LICENSE	baseline
+python-mpmath	1.3.0	BSD-3-Clause	LICENSE	baseline
+python-msgpack	1.1.0	Apache-2.0	COPYING	baseline
+python-multidict	6.1.0	Apache-2.0	LICENSE	baseline
+python-numpy	1.25.0	BSD-3-Clause, MIT, Zlib	LICENSE.txt; numpy/core/src/multiarray/dragon4.c; numpy/core/include/numpy/libdivide/LICENSE.txt; numpy/linalg/lapack_lite/LICENSE.txt; tools/npy_tempita/license.txt	baseline
+python-packaging	24.2	Apache-2.0 or BSD-2-Clause	LICENSE; LICENSE.APACHE; LICENSE.BSD	baseline
+python-pillow	11.1.0	HPND	LICENSE	baseline
+python-pip	26.2.2	MIT	LICENSE.txt	baseline
+python-pluggy	1.5.0	MIT	LICENSE	baseline
+python-propcache	0.3.2	Apache-2.0	LICENSE	baseline
+python-psutil	6.1.1	BSD-3-Clause	LICENSE	baseline
+python-psycopg2	2.9.10	LGPL-3.0+	LICENSE	baseline
+python-pybind	2.13.6	BSD-3-Clause	LICENSE	baseline
+python-pycares	4.5.0	MIT	LICENSE	baseline
+python-pycparser	2.22	BSD-3-Clause	LICENSE	baseline
+python-pydantic	2.10.6	MIT	LICENSE	baseline
+python-pydantic-core	2.27.2	MIT	LICENSE	baseline
+python-pydantic-settings	2.7.1	MIT	LICENSE	baseline
+python-pytest	8.3.4	MIT	LICENSE	baseline
+python-pyudev	0.24.3	LGPL-2.1+	COPYING	baseline
+python-pyyaml	6.0.2	MIT	LICENSE	baseline
+python-requests	2.33.1	Apache-2.0	LICENSE	baseline
+python-scipy	1.11.4	BSD-3-Clause, BSD-2-Clause, BSD, BSD-Style, MIT, Qhull	LICENSE.txt; scipy/ndimage/LICENSE.txt; scipy/optimize/tnc/LICENSE; scipy/sparse/linalg/_dsolve/SuperLU/License.txt; scipy/sparse/linalg/_eigen/arpack/ARPACK/COPYING; scipy/spatial/qhull_src/COPYING.txt	baseline
+python-setuptools	80.9.0	MIT	LICENSE	baseline
+python-sniffio	1.3.1	Apache-2.0 or MIT	LICENSE; LICENSE.APACHE2; LICENSE.MIT	baseline
+python-sqlalchemy	2.0.39	MIT	LICENSE	baseline
+python-starlette	0.50.0	BSD-3-Clause	LICENSE.md	baseline
+python-sympy	1.13.3	BSD-3-Clause	LICENSE; data/TeXmacs/LICENSE; sympy/parsing/latex/LICENSE.txt	baseline
+python-systemd	235	LGPL-2.1	LICENSE.txt	baseline
+python-tqdm	4.67.1	MPL-2.0, MIT	LICENCE	baseline
+python-typing-extensions	4.12.2	Python-2.0	LICENSE	baseline
+python-urllib3	2.7.0	MIT	LICENSE.txt	baseline
+python-uvicorn	0.34.2	BSD-3-Clause	LICENSE.md	baseline
+python-watchdog	6.0.0	Apache-2.0	LICENSE; COPYING	baseline
+python-websockets	14.2	BSD-3-Clause	LICENSE	baseline
+python-yarl	1.20.1	Apache-2.0	LICENSE	baseline
+python3	3.12.16	Python-2.0, others	LICENSE	baseline
+readline	8.2	GPL-3.0+	COPYING	baseline radio
+ripgrep	14.1.1	MIT , vendored dependencies licenses probably not listed	LICENSE-MIT	baseline
+rpcbind	1.2.7	BSD-3-Clause	COPYING	baseline
+rsync	3.5.2	GPL-3.0+ with exceptions	COPYING	baseline
+sed	4.10	GPL-3.0	COPYING	baseline
+smartmontools	7.4	GPL-2.0+	COPYING	baseline core
+sqlite	3.50.4	blessing	tea/license.terms	baseline
+strace	6.13	LGPL-2.1+	COPYING; LGPL-2.1-or-later	baseline
+stress-ng	0.18.05	GPL-2.0+	COPYING	baseline
+sysstat	12.7.5	GPL-2.0+	COPYING	baseline
+systemd	256.17	LGPL-2.1+, GPL-2.0+ (udev), Public Domain (few source files, see LICENSES/README.md), BSD-2-Clause (eBPF instruction mini library), BSD-3-Clause (tools/chromiumos), CC0-1.0 (few source files, see LICENSES/README.md), GPL-2.0 with Linux-syscall-note (linux kernel headers), MIT-0 (few source files, see LICENSES/README.md), MIT (few source files, see LICENSES/README.md), OFL-1.1 (Heebo fonts)	LICENSE.GPL2; LICENSE.LGPL2.1; LICENSES/BSD-2-Clause.txt; LICENSES/BSD-3-Clause.txt; LICENSES/CC0-1.0.txt; LICENSES/LGPL-2.0-or-later.txt; LICENSES/Linux-syscall-note.txt; LICENSES/lookup3-public-domain.txt; LICENSES/MIT-0.txt; LICENSES/MIT.txt; LICENSES/murmurhash2-public-domain.txt; LICENSES/OFL-1.1.txt; LICENSES/README.md	baseline core
+tcpdump	4.99.5	BSD-3-Clause	LICENSE	baseline
+tpm2-tools	5.8	BSD-3-Clause	docs/LICENSE	baseline
+tpm2-tss	3.2.3	BSD-2-Clause	LICENSE	baseline
+tree	2.1.1	GPL-2.0+	LICENSE	baseline
+tzdata	2026e	Public domain	LICENSE	baseline core
+unzip	6.0	Info-ZIP	LICENSE	baseline
+urandom-scripts	in-tree	GPL-2.0-or-later	see Buildroot sources	efi radio
+usbutils	018	GPL-2.0+, GPL-2.0 (utils), LGPL-2.1+ (config/CI), GPL-2.0 or GPL-3.0 (lsusb.py), CC0-1.0, MIT (ccan)	LICENSES/CC0-1.0.txt; LICENSES/GPL-2.0-only.txt; LICENSES/GPL-3.0-only.txt; LICENSES/LGPL-2.1-or-later.txt; LICENSES/MIT.txt	baseline core
+util-linux	2.40.4	GPL-2.0+, BSD-4-Clause, LGPL-2.1+ (libblkid, libfdisk, libmount), BSD-3-Clause (libuuid), BSD-2-Clause (xxhash), ISC (rfkill), MIT (hardlink, flock)	README.licensing; Documentation/licenses/COPYING.BSD-3-Clause; Documentation/licenses/COPYING.BSD-4-Clause-UC; Documentation/licenses/COPYING.GPL-2.0-or-later; Documentation/licenses/COPYING.ISC; Documentation/licenses/COPYING.LGPL-2.1-or-later; Documentation/licenses/COPYING.MIT	baseline core
+util-linux-libs	2.40.4	LGPL-2.1+ (libblkid, libfdisk, libmount), BSD-3-Clause (libuuid)	README.licensing; Documentation/licenses/COPYING.BSD-3-Clause; Documentation/licenses/COPYING.LGPL-2.1-or-later	baseline core
+wget	1.25.0	GPL-3.0+	COPYING	baseline
+wireless-regdb	2026.09.03	ISC	LICENSE	radio
+wpa_supplicant	2.12	BSD-3-Clause	README	radio
+xfsprogs	6.11.0	GPL-2.0, GPL-2.0+, LGPL-2.1 (libhandle, few headers)	LICENSES/GPL-2.0; LICENSES/LGPL-2.1	baseline
+xz	5.6.4	0BSD, GPL-2.0+, GPL-3.0+, LGPL-2.1+, FSFUL, FSFULLR, Public Domain	COPYING; COPYING.0BSD; COPYING.GPLv2; COPYING.GPLv3; COPYING.LGPLv2.1	baseline
+zip	3.0	Info-ZIP	LICENSE	baseline
+zstd	1.5.7	BSD-3-Clause or GPL-2.0	LICENSE; COPYING	baseline

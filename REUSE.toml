@@ -4,7 +4,8 @@ version = 1
 [[annotations]]
 path = [
   ".agents/skills/homestead-development/SKILL.md", ".gitignore",
-  "README.md", "DEVELOPMENT_STATUS.md", "THIRD_PARTY.md", "REUSE.toml",
+  "README.md", "DEVELOPMENT_STATUS.md", "NOTICE", "THIRD_PARTY.md",
+  "third-party/buildroot.tsv",
   "homestead_defconfig", "homestead-kernel/**", "homestead-overlay/**",
   "build/**", "docs/**", "efi/**", "reference/**", "schemas/**",
   "scripts/**", "tests/**", "tools/**", "native/**"
