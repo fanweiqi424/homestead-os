@@ -89,6 +89,13 @@ The public checkout supports the host checks. Reproducing the recorded EFI build
 - **Boot trust.** The first EFI executable is unsigned for firmware Secure Boot. Verify the external media receipt before use. GRUB signatures and dm-verity protect subsequent stages relative to that initial trust decision.
 - **Authority.** Pilot ships without a model, configured provider or default grant. The broker checks authorization separately from component integrity.
 - **Physical hardware.** VM tests establish guest behavior. They cannot qualify T2 input, cooling, graphics, wireless operation, physical EPYC topology or ECC. Restricted Apple radio firmware and NVIDIA acceleration are absent.
-- **Distribution.** Keep generated media, authentication data, signing keys and raw QA records private. This repository includes no project-wide licence.
+- **Distribution.** Keep generated media, authentication data, signing keys and raw QA records private.
 
 [Development status](DEVELOPMENT_STATUS.md) · [Hardware discovery](docs/HARDWARE.md) · [Settings migration](docs/SETTINGS.md) · [Design decisions](docs/knowledge/decisions.md) · [Known issues](docs/knowledge/issues.md)
+
+## Licence
+
+Original Homestead OS code is licensed under the [Apache License, Version 2.0](LICENSE).
+See [NOTICE](NOTICE) and the [third-party inventory](THIRD_PARTY.md) for
+attribution and separate dependency terms. This source licence does not
+cover an entire generated Linux distribution.

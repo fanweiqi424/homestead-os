@@ -1,0 +1,14 @@
+version = 1
+
+# Keep licence annotations outside hashed inputs and machine-readable schemas.
+[[annotations]]
+path = [
+  ".agents/skills/homestead-development/SKILL.md", ".gitignore",
+  "README.md", "DEVELOPMENT_STATUS.md", "THIRD_PARTY.md", "REUSE.toml",
+  "homestead_defconfig", "homestead-kernel/**", "homestead-overlay/**",
+  "build/**", "docs/**", "efi/**", "reference/**", "schemas/**",
+  "scripts/**", "tests/**", "tools/**", "native/**"
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Homestead OS contributors"
+SPDX-License-Identifier = "Apache-2.0"
